@@ -323,6 +323,191 @@ async function main() {
         }
       }
 
+      // Combo Fallback Profiles (ordered chains of specific proxies and/or country rules per task)
+      if (pathname.startsWith('/api/combos')) {
+        if (!isSessionAuthed(req) && !isApiTokenValid(req, reqUrl)) {
+          return sendJson(res, 401, { error: 'Unauthorized' });
+        }
+        if (!Array.isArray(store.data.combos)) store.data.combos = [];
+
+        const resolveCombo = async (combo, host) => {
+          const steps = Array.isArray(combo.steps) ? combo.steps : [];
+          let active = null;
+          let activeStepIndex = -1;
+
+          for (let i = 0; i < steps.length; i += 1) {
+            const step = steps[i];
+            if (step.type === 'proxy' && step.proxy_id) {
+              const p = store.findProfile(step.proxy_id);
+              if (!p) continue;
+              const s = ipc.serializeProfile(p);
+              if (s.status === 'running') {
+                const auth = s.username ? `${s.username}:${s.password}@` : '';
+                active = {
+                  step_type: 'proxy',
+                  step_index: i,
+                  id: s.id,
+                  name: s.name,
+                  provider: s.provider || (s.is_warp ? 'Cloudflare WARP' : 'WireGuard'),
+                  country: s.country || s.target_country,
+                  exit_ip: s.exit_ip,
+                  latency_ms: s.latency_ms,
+                  pinned: s.pinned,
+                  socks5: `socks5://${auth}${host}:${s.socks_port}`,
+                  http: s.http_port ? `http://${auth}${host}:${s.http_port}` : null,
+                  socks_port: s.socks_port,
+                  http_port: s.http_port,
+                  host,
+                  username: s.username,
+                  password: s.password,
+                };
+                activeStepIndex = i;
+                break;
+              }
+            } else if (step.type === 'country' && step.country) {
+              const code = String(step.country).toUpperCase();
+              // First prefer any already-running local proxy in that country (zero extra latency!)
+              const runningLocal = store.profiles
+                .map((p) => ipc.serializeProfile(p))
+                .filter((s) => s.status === 'running' && String(s.country || s.target_country || '').toUpperCase() === code)
+                .sort((a, b) => (a.latency_ms ?? 99999) - (b.latency_ms ?? 99999))[0];
+
+              if (runningLocal) {
+                const auth = runningLocal.username ? `${runningLocal.username}:${runningLocal.password}@` : '';
+                active = {
+                  step_type: 'country-local',
+                  step_index: i,
+                  id: runningLocal.id,
+                  name: runningLocal.name,
+                  provider: runningLocal.provider || 'Local',
+                  country: code,
+                  exit_ip: runningLocal.exit_ip,
+                  latency_ms: runningLocal.latency_ms,
+                  pinned: runningLocal.pinned,
+                  socks5: `socks5://${auth}${host}:${runningLocal.socks_port}`,
+                  http: runningLocal.http_port ? `http://${auth}${host}:${runningLocal.http_port}` : null,
+                  socks_port: runningLocal.socks_port,
+                  http_port: runningLocal.http_port,
+                  host,
+                  username: runningLocal.username,
+                  password: runningLocal.password,
+                };
+                activeStepIndex = i;
+                break;
+              }
+
+              // Fallback to live free catalog server for that country (no extra polling CPU)
+              if (catalog.servers.length > 0) {
+                const pick = catalog.pickFallback(code);
+                if (pick) {
+                  active = {
+                    step_type: 'country-catalog',
+                    step_index: i,
+                    id: pick.id,
+                    name: `${pick.country_name} (${pick.source_label})`,
+                    provider: pick.source_label,
+                    country: code,
+                    exit_ip: pick.host,
+                    latency_ms: pick.latency_ms,
+                    pinned: false,
+                    socks5: pick.protocol === 'socks5' ? `socks5://${pick.host}:${pick.port}` : null,
+                    http: pick.protocol === 'http' ? `http://${pick.host}:${pick.port}` : null,
+                    host: pick.host,
+                    socks_port: pick.protocol === 'socks5' ? pick.port : 0,
+                    http_port: pick.protocol === 'http' ? pick.port : 0,
+                    username: '',
+                    password: '',
+                  };
+                  activeStepIndex = i;
+                  break;
+                }
+              }
+            }
+          }
+
+          return { ...combo, active, active_step_index: activeStepIndex };
+        };
+
+        const host = ipc.resolveHost(reqHost);
+
+        if (pathname === '/api/combos' && req.method === 'GET') {
+          const resolved = await Promise.all(store.data.combos.map((c) => resolveCombo(c, host)));
+          return sendJson(res, 200, { ok: true, combos: resolved });
+        }
+
+        if (pathname === '/api/combos' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const name = String(body.name || '').trim();
+          if (!name) return sendJson(res, 400, { ok: false, error: 'Combo name is required' });
+          const rawSteps = Array.isArray(body.steps) ? body.steps : [];
+          const steps = rawSteps
+            .map((s) => {
+              if (s.type === 'proxy' && s.proxy_id) return { type: 'proxy', proxy_id: String(s.proxy_id) };
+              if (s.type === 'country' && s.country) return { type: 'country', country: String(s.country).trim().toUpperCase().slice(0, 2) };
+              return null;
+            })
+            .filter(Boolean);
+
+          const slug = String(body.slug || name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'combo';
+          let existing = body.id ? store.data.combos.find((c) => c.id === body.id) : null;
+          if (existing) {
+            existing.name = name;
+            existing.slug = slug;
+            existing.description = String(body.description || '').trim();
+            existing.steps = steps;
+          } else {
+            existing = {
+              id: crypto.randomBytes(5).toString('hex'),
+              name,
+              slug,
+              description: String(body.description || '').trim(),
+              steps,
+              created_at: Date.now(),
+            };
+            store.data.combos.push(existing);
+          }
+          store.saveNow();
+          const resolved = await resolveCombo(existing, host);
+          return sendJson(res, 200, { ok: true, combo: resolved });
+        }
+
+        const comboProxyMatch = pathname.match(/^\/api\/combos\/([^/]+)\/proxy(\.txt)?$/);
+        if (comboProxyMatch && req.method === 'GET') {
+          const key = decodeURIComponent(comboProxyMatch[1]).toLowerCase();
+          const asText = Boolean(comboProxyMatch[2]);
+          const combo = store.data.combos.find((c) => c.id.toLowerCase() === key || c.slug.toLowerCase() === key);
+          if (!combo) return sendJson(res, 404, { ok: false, error: 'Combo not found' });
+          const resolved = await resolveCombo(combo, host);
+          if (!resolved.active) {
+            if (asText) return sendText(res, 503, '');
+            return sendJson(res, 503, { ok: false, error: 'No healthy proxy available in this combo chain' });
+          }
+          if (asText) {
+            const fmt = reqUrl.searchParams.get('format') || 'socks-url';
+            const line = fmt.startsWith('http') && resolved.active.http
+              ? resolved.active.http
+              : (resolved.active.socks5 || resolved.active.http || '');
+            return sendText(res, 200, line ? `${line}\n` : '');
+          }
+          return sendJson(res, 200, {
+            ok: true,
+            combo: { id: combo.id, name: combo.name, slug: combo.slug },
+            active: {
+              ...resolved.active,
+              password: resolved.active.password ? '***' : '',
+            },
+          });
+        }
+
+        const comboDelMatch = pathname.match(/^\/api\/combos\/([^/]+)$/);
+        if (comboDelMatch && req.method === 'DELETE') {
+          const id = decodeURIComponent(comboDelMatch[1]);
+          store.data.combos = store.data.combos.filter((c) => c.id !== id);
+          store.saveNow();
+          return sendJson(res, 200, { ok: true });
+        }
+      }
+
       // Free multi-source Server Catalog (VPN Gate, GeoNode, Monosans, ProxyScrape)
       if (pathname.startsWith('/api/catalog')) {
         if (!isSessionAuthed(req) && !isApiTokenValid(req, reqUrl)) {
