@@ -90,7 +90,12 @@ class OpenVpnManager {
     clean += '\nroute-nopull\nauth-nocache\n';
     fs.writeFileSync(confFile, clean, { mode: 0o600 });
 
-    const args = ['--config', confFile, '--verb', '3'];
+    const args = [
+      '--config', confFile,
+      '--verb', '3',
+      '--connect-retry-max', '2',
+      '--connect-timeout', '10',
+    ];
     const tunIndex = this.nextTunIndex++;
     const devName = `tun${tunIndex}`;
     const tableId = 100 + tunIndex;
@@ -113,10 +118,24 @@ class OpenVpnManager {
       confFile,
       startedAt: Date.now(),
       stopping: false,
+      connected: false,
+      watchdog: null,
+      failReason: '',
       localIp: '',
       peerIp: '',
     };
     this.sessions.set(id, session);
+
+    // Watchdog: kill stuck OpenVPN processes so dead servers never linger as zombies
+    session.watchdog = setTimeout(() => {
+      if (!session.connected && !session.stopping) {
+        session.failReason = session.failReason || 'OpenVPN connection timed out (server unreachable)';
+        this.appendLog(id, `ERROR: ${session.failReason} — stopping process to prevent zombie.`);
+        try { session.socksProc?.kill('SIGKILL'); } catch {}
+        try { session.ovpnProc?.kill('SIGKILL'); } catch {}
+      }
+    }, 25000);
+    session.watchdog.unref();
 
     this.appendLog(id, `--- Starting OpenVPN (${devName}) ---`);
     const ovpnProc = spawn('openvpn', args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -138,6 +157,11 @@ class OpenVpnManager {
         }
 
         if (/Initialization Sequence Completed/i.test(line)) {
+          session.connected = true;
+          if (session.watchdog) {
+            clearTimeout(session.watchdog);
+            session.watchdog = null;
+          }
           this.appendLog(id, `--- OpenVPN connected (${devName}${session.localIp ? ` @ ${session.localIp}` : ''}) ---`);
 
           // Isolated Linux policy routing table: packets bound to session.localIp exit ONLY via devName
@@ -173,7 +197,10 @@ class OpenVpnManager {
         }
 
         if (/AUTH_FAILED/i.test(line)) {
-          this.onStatus(id, 'error', 'OpenVPN authentication failed (check username/password)');
+          session.failReason = 'OpenVPN authentication failed (check username/password or server full)';
+          this.onStatus(id, 'error', session.failReason);
+        } else if (/Host is unreachable|Network unreachable|All tap-windows adapters|Connection refused/i.test(line)) {
+          session.failReason = 'Server unreachable (connection refused / host unreachable)';
         }
       }
     };
@@ -188,6 +215,10 @@ class OpenVpnManager {
     });
 
     ovpnProc.on('exit', (code, signal) => {
+      if (session.watchdog) {
+        clearTimeout(session.watchdog);
+        session.watchdog = null;
+      }
       const wasStopping = session.stopping;
       if (session.socksProc) {
         try { session.socksProc.kill('SIGTERM'); } catch {}
@@ -201,8 +232,9 @@ class OpenVpnManager {
         this.appendLog(id, '--- OpenVPN stopped ---');
         this.onStatus(id, 'stopped', '');
       } else {
-        this.appendLog(id, `OpenVPN exited unexpectedly (code=${code}, signal=${signal})`);
-        this.onStatus(id, 'error', `OpenVPN exited (code ${code ?? signal})`);
+        const msg = session.failReason || `OpenVPN failed to connect (code ${code ?? signal})`;
+        this.appendLog(id, `FAILED: ${msg}`);
+        this.onStatus(id, 'error', msg);
       }
     });
   }
