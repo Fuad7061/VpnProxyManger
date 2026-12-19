@@ -311,13 +311,13 @@ Endpoint = ..."></textarea>
         <div class="grid2">
           <label class="field"><span><span data-i18n="settings.language">Ngôn ngữ</span></span><select id="set-lang"></select></label>
           <label class="field"><span><span data-i18n="settings.theme">Giao diện</span></span><select id="set-theme">
-            <option value="" data-i18n="theme.system">Theo Windows</option>
+            <option value="" data-i18n="theme.system">Follow system</option>
             <option value="dark" data-i18n="theme.dark">Tối</option>
             <option value="light" data-i18n="theme.light">Sáng</option>
           </select></label>
         </div>
-        <label class="check"><input id="set-login" type="checkbox"><span><span data-i18n="settings.login">Khởi động cùng Windows (chạy ngầm ở khay)</span></span></label>
-        <label class="check"><input id="set-tray" type="checkbox"><span><span data-i18n="settings.tray">Bấm đóng cửa sổ thì thu xuống khay hệ thống</span></span></label>
+        <label class="check" hidden=""><input id="set-login" type="checkbox"><span><span data-i18n="settings.login">Auto-start on boot</span></span></label>
+        <label class="check" hidden=""><input id="set-tray" type="checkbox"><span><span data-i18n="settings.tray">Keep running in background</span></span></label>
         <label class="check"><input id="set-restore" type="checkbox"><span><span data-i18n="settings.restore">Mở ứng dụng thì bật lại các proxy đang chạy lần trước</span></span></label>
         <label class="check"><input id="set-restart" type="checkbox"><span><span data-i18n="settings.restart">Tự khởi động lại proxy bị mất kết nối</span></span></label>
       </section>
@@ -360,7 +360,7 @@ Endpoint = ..."></textarea>
         </div>
       </section>
       <section class="tab-panel" role="tabpanel" data-panel="backup" hidden="">
-        <p class="muted"><span data-i18n="backup.hint">Lưu mọi proxy vào một file có mật khẩu để chuyển sang máy khác hoặc phòng khi cài lại Windows.</span></p>
+        <p class="muted"><span data-i18n="backup.hint">Save every proxy, config, and key to a password-protected .vpmbackup file to migrate to another VPS or keep as a safe backup.</span></p>
         <div class="row-buttons">
           <button type="button" id="btn-backup" class="btn"><span data-icon="download"></span><span data-i18n="backup.export">Sao lưu ra file</span></button>
           <button type="button" id="btn-restore" class="btn"><span data-icon="file"></span><span data-i18n="backup.import">Khôi phục từ file</span></button>
@@ -453,9 +453,10 @@ Endpoint = ..."></textarea>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden=""></div>
   <script type="module" src="js/main.js"></script>
   <script type="module" src="js/storage.js?v=2.2"></script>
-  <script type="module" src="js/server-picker.js?v=2.5"></script>
-  <script type="module" src="js/combos.js?v=2.2"></script>
-  <script type="module" src="js/docs.js?v=2.2"></script>
+  <script type="module" src="js/server-picker.js?v=2.6"></script>
+  <script type="module" src="js/combos.js?v=2.6"></script>
+  <script type="module" src="js/docs.js?v=2.6"></script>
+  <script type="module" src="js/vps-settings.js?v=2.6"></script>
 
 
 </body></html>
