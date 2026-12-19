@@ -5,6 +5,10 @@ const { ENV } = require('./config');
 
 function buildCurlProxyUrl(profile, password) {
   const host = '127.0.0.1';
+  if (profile.kind === 'relay') {
+    const proto = profile.upstream_protocol === 'http' ? 'http' : 'socks5h';
+    return `${proto}://${host}:${profile.socks_port}`;
+  }
   const auth = profile.username && password
     ? `${encodeURIComponent(profile.username)}:${encodeURIComponent(password)}@`
     : '';
@@ -22,13 +26,15 @@ function runCurl(args, timeoutMs) {
 }
 
 class HealthChecker {
-  constructor(store, runner, onChange) {
+  constructor(store, runner, onChange, catalog = null) {
     this.store = store;
     this.runner = runner;
     this.onChange = onChange;
+    this.catalog = catalog;
     this._queue = [];
     this._active = 0;
     this._timer = null;
+    this._failedUpstreams = new Map();
   }
 
   enqueue(id) {
@@ -102,10 +108,72 @@ class HealthChecker {
       rt.message = 'Cannot reach the internet through the proxy';
       rt.last_check = Math.floor(Date.now() / 1000);
       this.runner.appendLog(id, `Health check failed: ${err.message}`);
+
+      // Same-country Auto-Fallback for free relay proxies (never switches if pinned/static)
+      if (profile.kind === 'relay' && !profile.pinned && profile.auto_fallback && profile.target_country && this.catalog) {
+        await this.tryFallback(profile, rt);
+      }
     } finally {
       rt.checking = false;
       this.onChange();
     }
+  }
+
+  async tryFallback(profile, rt) {
+    let failed = this._failedUpstreams.get(profile.id);
+    if (!failed) {
+      failed = new Set();
+      this._failedUpstreams.set(profile.id, failed);
+    }
+    failed.add(`${profile.upstream_host}:${profile.upstream_port}`);
+    if (failed.size > 40) failed.clear();
+
+    await this.catalog.ensureFresh(false).catch(() => {});
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const candidate = this.catalog.pickFallback(profile.target_country, failed, profile.upstream_protocol);
+      if (!candidate) {
+        this.runner.appendLog(profile.id, `Fallback: no more working ${profile.target_country} servers available`);
+        return;
+      }
+      const oldLabel = `${profile.upstream_host}:${profile.upstream_port}`;
+      this.runner.relays.updateUpstream(profile.id, {
+        upstreamHost: candidate.host,
+        upstreamPort: candidate.port,
+        upstreamProtocol: candidate.protocol,
+      });
+
+      const probeProto = candidate.protocol === 'http' ? 'http' : 'socks5h';
+      const probeUrl = `${probeProto}://127.0.0.1:${profile.socks_port}`;
+      const started = Date.now();
+      try {
+        const out = await runCurl(['-sS', '-m', '8', '--proxy', probeUrl, 'https://www.cloudflare.com/cdn-cgi/trace'], 9500);
+        const ipMatch = out.match(/^ip=(.+)$/m);
+        const locMatch = out.match(/^loc=(.+)$/m);
+        if (!ipMatch) throw new Error('empty trace');
+
+        profile.upstream_host = candidate.host;
+        profile.upstream_port = candidate.port;
+        profile.upstream_protocol = candidate.protocol;
+        profile.provider = candidate.source_label;
+        profile.endpoint = `${candidate.host}:${candidate.port}`;
+        profile.server = `${candidate.source_label} · ${candidate.host}:${candidate.port}`;
+        this.store.scheduleSave();
+
+        rt.status = 'running';
+        rt.exit_ip = ipMatch[1].trim();
+        rt.country = (locMatch ? locMatch[1].trim() : profile.target_country).toUpperCase();
+        rt.latency_ms = Date.now() - started;
+        rt.message = '';
+        rt.last_check = Math.floor(Date.now() / 1000);
+        this.runner.appendLog(profile.id, `Fallback switched: ${oldLabel} -> ${candidate.host}:${candidate.port} (${candidate.source_label}, ${rt.latency_ms}ms)`);
+        this.onChange();
+        return;
+      } catch {
+        failed.add(`${candidate.host}:${candidate.port}`);
+      }
+    }
+    this.runner.appendLog(profile.id, `Fallback failed after 3 attempts for ${profile.target_country}`);
   }
 
   async speedTest(id) {

@@ -11,6 +11,7 @@ const { ENV, PUBLIC_DIR } = require('./config');
 const { Store, SECRET_KEY } = require('./store');
 const { WireproxyRunner } = require('./runner');
 const { HealthChecker } = require('./health');
+const { ServerCatalog } = require('./catalog');
 const { createIpcHandler } = require('./ipc');
 
 const MIME_TYPES = {
@@ -151,7 +152,8 @@ async function main() {
   }
 
   const runner = new WireproxyRunner(store, broadcastChange);
-  const health = new HealthChecker(store, runner, broadcastChange);
+  const catalog = new ServerCatalog(store);
+  const health = new HealthChecker(store, runner, broadcastChange, catalog);
   const ipc = createIpcHandler({ store, runner, health, onChange: broadcastChange });
 
   const authRequired = Boolean(ENV.adminPassword);
@@ -321,6 +323,97 @@ async function main() {
         }
       }
 
+      // Free multi-source Server Catalog (VPN Gate, GeoNode, Monosans, ProxyScrape)
+      if (pathname.startsWith('/api/catalog')) {
+        if (!isSessionAuthed(req) && !isApiTokenValid(req, reqUrl)) {
+          return sendJson(res, 401, { error: 'Unauthorized' });
+        }
+
+        if (pathname === '/api/catalog' && req.method === 'GET') {
+          const force = reqUrl.searchParams.get('refresh') === '1';
+          await catalog.ensureFresh(force);
+          const data = catalog.query({
+            source: reqUrl.searchParams.get('source') || 'all',
+            q: reqUrl.searchParams.get('q') || '',
+            country: reqUrl.searchParams.get('country') || '',
+            onlyConnectable: reqUrl.searchParams.get('connectable') === '1',
+          });
+          return sendJson(res, 200, { ok: true, ...data });
+        }
+
+        if (pathname === '/api/catalog/favorite' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const favs = catalog.toggleFavorite(String(body.id || ''));
+          return sendJson(res, 200, { ok: true, favorites: favs });
+        }
+
+        if (pathname === '/api/catalog/connect' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          await catalog.ensureFresh(false);
+          const srv = catalog.getById(String(body.id || ''));
+          if (!srv) return sendJson(res, 404, { ok: false, error: 'Server not found in catalog' });
+          if (!srv.connectable) {
+            return sendJson(res, 400, { ok: false, error: 'This is a VPN Gate OpenVPN server. Download its .ovpn file to use with OpenVPN.' });
+          }
+
+          const { socksPort } = store.allocatePortPair();
+          const pinned = Boolean(body.pinned);
+          const autoFallback = pinned ? false : (body.auto_fallback !== false);
+          const id = crypto.randomBytes(6).toString('hex');
+          const profile = {
+            id,
+            name: String(body.name || `${srv.country_name} (${srv.source_label})`).trim(),
+            account: `Free · ${srv.country}`,
+            server: `${srv.source_label} · ${srv.host}:${srv.port}`,
+            endpoint: `${srv.host}:${srv.port}`,
+            key_id: '',
+            socks_port: socksPort,
+            http_port: 0,
+            username: '',
+            password_enc: '',
+            enabled: true,
+            tunnel_domains: [],
+            via: '',
+            last: {},
+            is_warp: false,
+            kind: 'relay',
+            provider: srv.source_label,
+            target_country: srv.country,
+            auto_fallback: autoFallback,
+            pinned,
+            upstream_protocol: srv.protocol,
+            upstream_host: srv.host,
+            upstream_port: srv.port,
+          };
+
+          store.profiles.push(profile);
+          store.saveNow();
+          try {
+            await runner.start(id);
+            setTimeout(() => health.enqueue(id), 800).unref();
+          } catch (err) {
+            return sendJson(res, 400, { ok: false, error: err.message });
+          }
+          broadcastChange();
+          return sendJson(res, 200, { ok: true, id, socks_port: socksPort, profile: ipc.serializeProfile(profile) });
+        }
+
+        const ovpnMatch = pathname.match(/^\/api\/catalog\/ovpn\/([^/]+)$/);
+        if (ovpnMatch && req.method === 'GET') {
+          const id = decodeURIComponent(ovpnMatch[1]);
+          const srv = catalog.getById(id);
+          const ovpn = catalog.getOvpnConfig(id);
+          if (!srv || !ovpn) return sendJson(res, 404, { error: 'OpenVPN config not found' });
+          const safeName = `${srv.country}_${srv.hostname}`.replace(/[^a-zA-Z0-9_-]/g, '_') + '.ovpn';
+          res.writeHead(200, {
+            'Content-Type': 'application/x-openvpn-profile; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${safeName}"`,
+            'Content-Length': Buffer.byteLength(ovpn, 'utf8'),
+          });
+          return res.end(ovpn);
+        }
+      }
+
       // Storage Management API (dashboard session or bearer token)
       if (pathname.startsWith('/api/storage')) {
         if (!isSessionAuthed(req) && !isApiTokenValid(req, reqUrl)) {
@@ -350,7 +443,8 @@ async function main() {
           return sendJson(res, 200, { ok: true, ...resPrune, storage: store.getStorageStats() });
         }
         if (pathname === '/api/storage/delete-stopped' && req.method === 'POST') {
-          const stoppedIds = store.profiles.filter((p) => !runner.isRunning(p.id)).map((p) => p.id);
+          // Protect pinned/static proxies from accidental cleanup
+          const stoppedIds = store.profiles.filter((p) => !runner.isRunning(p.id) && !p.pinned).map((p) => p.id);
           await ipc.handle('delete_many', { ids: stoppedIds }, reqHost);
           return sendJson(res, 200, { ok: true, deleted: stoppedIds.length, storage: store.getStorageStats() });
         }
@@ -376,6 +470,8 @@ async function main() {
         const host = ipc.resolveHost(reqHost);
 
         if (pathname === '/api/proxies' && req.method === 'GET') {
+          const cFilter = (reqUrl.searchParams.get('country') || '').trim().toUpperCase();
+          const pinnedFilter = reqUrl.searchParams.get('pinned');
           const list = store.profiles.map((p) => {
             const s = ipc.serializeProfile(p);
             const auth = s.username ? `${s.username}:***@` : '';
@@ -383,9 +479,14 @@ async function main() {
               id: s.id,
               name: s.name,
               account: s.account,
+              kind: s.kind,
+              provider: s.provider,
               status: s.status,
               exit_ip: s.exit_ip,
-              country: s.country,
+              country: s.country || s.target_country,
+              target_country: s.target_country,
+              pinned: s.pinned,
+              auto_fallback: s.auto_fallback,
               latency_ms: s.latency_ms,
               host,
               socks_port: s.socks_port,
@@ -397,18 +498,39 @@ async function main() {
               rx_bytes: s.rx_bytes,
               tx_bytes: s.tx_bytes,
             };
+          }).filter((item) => {
+            if (cFilter && String(item.country || '').toUpperCase() !== cFilter) return false;
+            if (pinnedFilter === 'true' && !item.pinned) return false;
+            if (pinnedFilter === 'false' && item.pinned) return false;
+            return true;
           });
           return sendJson(res, 200, list);
         }
 
         if (pathname === '/api/proxies.txt' && req.method === 'GET') {
           const format = reqUrl.searchParams.get('format') || 'socks-url';
+          const cFilter = (reqUrl.searchParams.get('country') || '').trim().toUpperCase();
           const lines = store.profiles
             .map((p) => ipc.serializeProfile(p))
             .filter((s) => s.status === 'running')
+            .filter((s) => !cFilter || String(s.country || s.target_country || '').toUpperCase() === cFilter)
             .map((s) => formatProxyLine(s, host, format))
             .filter(Boolean);
           return sendText(res, 200, lines.join('\n') + (lines.length ? '\n' : ''));
+        }
+
+        const pinMatch = pathname.match(/^\/api\/proxies\/([^/]+)\/pin$/);
+        if (pinMatch && req.method === 'POST') {
+          const id = decodeURIComponent(pinMatch[1]);
+          const body = await readJsonBody(req);
+          const p = store.findProfile(id);
+          if (!p) return sendJson(res, 404, { ok: false, error: 'Proxy not found' });
+          p.pinned = Boolean(body.pinned);
+          if (p.pinned) p.auto_fallback = false;
+          else if (typeof body.auto_fallback === 'boolean') p.auto_fallback = body.auto_fallback;
+          store.saveNow();
+          broadcastChange();
+          return sendJson(res, 200, { ok: true, pinned: p.pinned, auto_fallback: Boolean(p.auto_fallback) });
         }
 
         const actionMatch = pathname.match(/^\/api\/proxies\/([^/]+)\/(start|stop|restart|check)$/);

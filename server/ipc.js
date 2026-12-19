@@ -46,6 +46,14 @@ function createIpcHandler({ store, runner, health, onChange }) {
       tunnel_domains: Array.isArray(p.tunnel_domains) ? p.tunnel_domains : [],
       via: p.via || '',
       is_warp: Boolean(p.is_warp),
+      kind: p.kind || 'wireguard',
+      provider: p.provider || '',
+      target_country: p.target_country || '',
+      auto_fallback: Boolean(p.auto_fallback),
+      pinned: Boolean(p.pinned),
+      upstream_protocol: p.upstream_protocol || '',
+      upstream_host: p.upstream_host || '',
+      upstream_port: p.upstream_port || 0,
     };
   }
 
@@ -310,6 +318,14 @@ function createIpcHandler({ store, runner, health, onChange }) {
         if (typeof patch.via === 'string') {
           p.via = patch.via.trim();
           needsRestart = true;
+        }
+        if (typeof patch.auto_fallback === 'boolean') {
+          p.auto_fallback = patch.auto_fallback;
+          if (patch.auto_fallback) p.pinned = false;
+        }
+        if (typeof patch.pinned === 'boolean') {
+          p.pinned = patch.pinned;
+          if (patch.pinned) p.auto_fallback = false;
         }
 
         store.saveNow();

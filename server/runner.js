@@ -5,6 +5,7 @@ const net = require('net');
 const { spawn } = require('child_process');
 const { ENV, findWireproxy } = require('./config');
 const { buildWireproxyConfig } = require('./wgconf');
+const { UpstreamRelayManager } = require('./relay');
 
 function findFreeLocalPort() {
   return new Promise((resolve, reject) => {
@@ -60,6 +61,7 @@ class WireproxyRunner {
     this.procs = new Map(); // id -> { child, infoPort, stopping, startedAt, restartCount, restartTimer, prevRx, prevTx, prevTs }
     this.logs = new Map(); // id -> string[]
     this.runtime = new Map(); // id -> { status, message, exit_ip, country, latency_ms, last_check, checking, rx_bytes, tx_bytes, rx_rate, tx_rate, handshake }
+    this.relays = new UpstreamRelayManager();
     this._metricsTimer = null;
     this._shuttingDown = false;
   }
@@ -144,22 +146,50 @@ class WireproxyRunner {
   }
 
   isRunning(id) {
-    return this.procs.has(id);
+    return this.procs.has(id) || this.relays.isRunning(id);
   }
 
   getRunningCount() {
-    return this.procs.size;
+    return this.procs.size + this.relays.relays.size;
   }
 
   getStartedAt(id) {
     const entry = this.procs.get(id);
-    return entry ? entry.startedAt : 0;
+    if (entry) return entry.startedAt;
+    return this.relays.getStartedAt(id);
   }
 
   async start(id, { isAutoRestart = false } = {}) {
     const profile = this.store.findProfile(id);
     if (!profile) throw new Error('Proxy not found');
-    if (this.procs.has(id)) return;
+    if (this.isRunning(id)) return;
+
+    // Lightweight pure-Node TCP relay mode for free country proxies (Monosans/GeoNode/ProxyScrape)
+    if (profile.kind === 'relay' && profile.upstream_host && profile.upstream_port) {
+      const bindHost = this.store.settings.listen_lan ? '0.0.0.0' : '127.0.0.1';
+      const rt = this.getRuntime(id);
+      if (await checkPortInUse(bindHost, profile.socks_port)) {
+        rt.status = 'error';
+        rt.message = `Port ${profile.socks_port} is already in use`;
+        this.onChange();
+        throw new Error(rt.message);
+      }
+      await this.relays.start({
+        id,
+        bindHost,
+        port: profile.socks_port,
+        upstreamHost: profile.upstream_host,
+        upstreamPort: profile.upstream_port,
+        upstreamProtocol: profile.upstream_protocol || 'socks5',
+      });
+      profile.enabled = true;
+      this.store.scheduleSave();
+      rt.status = 'starting';
+      rt.message = '';
+      this.appendLog(id, `--- Relay started -> ${profile.upstream_protocol || 'socks5'}://${profile.upstream_host}:${profile.upstream_port} (${profile.target_country || '?'}) ---`);
+      this.onChange();
+      return;
+    }
 
     if (!this.wireproxyPath) {
       this.refreshBinary();
@@ -319,6 +349,19 @@ class WireproxyRunner {
       this.store.scheduleSave();
     }
 
+    if (this.relays.isRunning(id)) {
+      await this.relays.stop(id);
+      this.appendLog(id, '--- Relay stopped ---');
+      rt.status = 'stopped';
+      rt.exit_ip = '';
+      rt.latency_ms = null;
+      rt.rx_rate = 0;
+      rt.tx_rate = 0;
+      rt.checking = false;
+      this.onChange();
+      return;
+    }
+
     const entry = this.procs.get(id);
     const rt = this.getRuntime(id);
 
@@ -375,7 +418,10 @@ class WireproxyRunner {
     this._shuttingDown = true;
     this.stopMetricsLoop();
     const ids = Array.from(this.procs.keys());
-    await Promise.allSettled(ids.map((id) => this.stop(id, { keepEnabled: true })));
+    await Promise.allSettled([
+      ...ids.map((id) => this.stop(id, { keepEnabled: true })),
+      this.relays.stopAll(),
+    ]);
   }
 
   startMetricsLoop(hasActiveClientsFn) {
