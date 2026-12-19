@@ -236,8 +236,22 @@ function renderServers(data) {
   }
 
   const ovpnNotice = (currentSource === 'vpngate' || currentSource === 'vpnbook')
-    ? `<div style="padding:8px 12px;border-radius:10px;border:1px solid rgba(59,130,246,0.3);background:rgba(59,130,246,0.08);font-size:11.5px;line-height:1.4">
-         <strong>One-click OpenVPN:</strong> Click <strong>Connect</strong> to auto-download &amp; start the tunnel (credentials auto-filled for VPN Gate &amp; VPNBook). Requires <code>/dev/net/tun</code> + <code>NET_ADMIN</code> (already enabled in <code>docker-compose.yml</code>).
+    ? `<div style="padding:10px 12px;border-radius:10px;border:1px solid rgba(59,130,246,0.32);background:rgba(59,130,246,0.08);font-size:11.5px;line-height:1.45;display:flex;flex-direction:column;gap:8px">
+         <div>
+           <strong>One-click OpenVPN (${currentSource === 'vpnbook' ? 'VPNBook' : 'VPN Gate'}):</strong>
+           ${currentSource === 'vpnbook'
+             ? 'Free login auto-filled from VPNBook page (rotates weekly).'
+             : 'Leave blank for anonymous login, or enter credentials if a server asks (default: <code>vpn</code> / <code>vpn</code>).'}
+         </div>
+         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+           <input id="sp-ovpn-user" class="cb-input" style="flex:1;min-width:110px;padding:5px 8px;font-size:11.5px" placeholder="Username (optional)" value="${currentSource === 'vpnbook' ? 'vpnbook' : ''}">
+           <input id="sp-ovpn-pass" class="cb-input" type="text" style="flex:1;min-width:110px;padding:5px 8px;font-size:11.5px" placeholder="Password (optional)" value="${escapeHtml(data.servers.find((x) => x.source === 'vpnbook' && x.auth_pass)?.auth_pass || '')}">
+         </div>
+         <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:11px;opacity:0.88">
+           <a href="https://www.vpnbook.com/freevpn/openvpn" target="_blank" rel="noopener" style="color:#60a5fa">VPNBook Password Page ↗</a>
+           <a href="https://www.vpngate.net/en/" target="_blank" rel="noopener" style="color:#60a5fa">VPN Gate Guide ↗</a>
+           <a href="https://account.protonvpn.com/signup?plan=free" target="_blank" rel="noopener" style="color:#34d399">Proton VPN Free (WireGuard) ↗</a>
+         </div>
        </div>`
     : '';
 
@@ -298,9 +312,17 @@ function renderServers(data) {
       btn.disabled = true;
       btn.textContent = '...';
       try {
+        const ovpnUser = modalEl.querySelector('#sp-ovpn-user')?.value.trim() || '';
+        const ovpnPass = modalEl.querySelector('#sp-ovpn-pass')?.value || '';
         const res = await fetchJson('/api/catalog/connect', {
           method: 'POST',
-          body: JSON.stringify({ id, pinned: isStatic, auto_fallback: !isStatic }),
+          body: JSON.stringify({
+            id,
+            pinned: isStatic,
+            auto_fallback: !isStatic,
+            username: ovpnUser || undefined,
+            password: ovpnPass || undefined,
+          }),
         });
         if (res.protocol === 'ovpn') {
           toast(`Starting OpenVPN tunnel on SOCKS5 :${res.port} — check Logs tab for status`);

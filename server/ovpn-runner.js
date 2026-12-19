@@ -85,15 +85,12 @@ class OpenVpnManager {
     const devName = `tun${this.nextTunIndex++}`;
     args.push('--dev', devName, '--dev-type', 'tun');
 
-    // Only pass --auth-user-pass when credentials are provided AND either the .ovpn asks for it
-    // (e.g., VPNBook) or the user explicitly supplied them. VPN Gate SoftEther uses anonymous auth
-    // when no auth-user-pass directive is sent, avoiding false AUTH_FAILED rejections.
-    if (username && password && rawHasAuthDirective) {
+    // Pass --auth-user-pass whenever the user supplied explicit username & password OR the .ovpn asks for it
+    if (username && password) {
       fs.writeFileSync(authFile, `${username}\n${password}\n`, { mode: 0o600 });
       args.push('--auth-user-pass', authFile);
-    } else if (username && password && !/opengw\.net|vpngate/i.test(clean)) {
-      fs.writeFileSync(authFile, `${username}\n${password}\n`, { mode: 0o600 });
-      args.push('--auth-user-pass', authFile);
+    } else if (rawHasAuthDirective) {
+      this.appendLog(id, 'WARNING: This .ovpn requires auth-user-pass but no username/password was provided.');
     }
 
     const session = {
