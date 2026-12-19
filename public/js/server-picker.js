@@ -244,8 +244,8 @@ function renderServers(data) {
              : 'Leave blank for anonymous login, or enter credentials if a server asks (default: <code>vpn</code> / <code>vpn</code>).'}
          </div>
          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-           <input id="sp-ovpn-user" class="cb-input" style="flex:1;min-width:110px;padding:5px 8px;font-size:11.5px" placeholder="Username (optional)" value="${currentSource === 'vpnbook' ? 'vpnbook' : ''}">
-           <input id="sp-ovpn-pass" class="cb-input" type="text" style="flex:1;min-width:110px;padding:5px 8px;font-size:11.5px" placeholder="Password (optional)" value="${escapeHtml(data.servers.find((x) => x.source === 'vpnbook' && x.auth_pass)?.auth_pass || '')}">
+           <input id="sp-ovpn-user" class="cb-input" style="flex:1;min-width:110px;padding:5px 8px;font-size:11.5px" placeholder="Username" value="${currentSource === 'vpnbook' ? 'vpnbook' : 'vpn'}">
+           <input id="sp-ovpn-pass" class="cb-input" type="text" style="flex:1;min-width:110px;padding:5px 8px;font-size:11.5px" placeholder="Password" value="${currentSource === 'vpnbook' ? escapeHtml(data.servers.find((x) => x.source === 'vpnbook' && x.auth_pass)?.auth_pass || '') : 'vpn'}">
          </div>
          <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:11px;opacity:0.88">
            <a href="https://www.vpnbook.com/freevpn/openvpn" target="_blank" rel="noopener" style="color:#60a5fa">VPNBook Password Page ↗</a>

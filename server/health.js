@@ -213,6 +213,8 @@ class HealthChecker {
         if (!this.runner.isRunning(p.id)) continue;
         const rt = this.runner.getRuntime(p.id);
         const age = nowSec - (rt.last_check || 0);
+        // Don't probe OpenVPN tunnels until Initialization Sequence Completed sets status=running
+        if (p.kind === 'openvpn' && rt.status !== 'running') continue;
         // Check newly started proxies quickly, others at configured interval
         const due = (rt.status === 'starting' && age >= 5) || age >= interval;
         if (due && !rt.checking) {
