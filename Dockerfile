@@ -15,12 +15,23 @@ RUN apk add --no-cache curl tar \
     && chmod +x /usr/local/bin/wireproxy \
     && rm -f /tmp/wireproxy.tar.gz
 
-# Stage 2: Minimal, fast, low-CPU production image
+# Stage 2: Build tiny microsocks binary (~20 KB) for OpenVPN -> SOCKS5 bridging
+FROM alpine:3.21 AS microsocks-build
+RUN apk add --no-cache build-base curl tar \
+    && curl -fsSL -o /tmp/microsocks.tar.gz \
+       "https://github.com/rofl0r/microsocks/archive/refs/tags/v1.0.4.tar.gz" \
+    && tar -xzf /tmp/microsocks.tar.gz -C /tmp \
+    && make -C /tmp/microsocks-1.0.4 \
+    && install -m 0755 /tmp/microsocks-1.0.4/microsocks /usr/local/bin/microsocks \
+    && rm -rf /tmp/microsocks*
+
+# Stage 3: Minimal, fast, low-CPU production image
 FROM node:22-alpine
 
-RUN apk add --no-cache curl ca-certificates tini openvpn microsocks iproute2
+RUN apk add --no-cache curl ca-certificates tini openvpn iproute2
 
 COPY --from=wireproxy-fetch /usr/local/bin/wireproxy /usr/local/bin/wireproxy
+COPY --from=microsocks-build /usr/local/bin/microsocks /usr/local/bin/microsocks
 
 WORKDIR /app
 
