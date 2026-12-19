@@ -1,8 +1,37 @@
 'use strict';
 
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { PATHS } = require('./config');
 
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes — keeps CPU & network usage near zero
+const VPNGATE_DISK_TTL_MS = 45 * 60 * 1000; // 45-minute disk cache fallback (from YOURVPN)
+const VPNGATE_CACHE_FILE = path.join(PATHS.dataDir, 'vpngate.csv');
+
+const VPNBOOK_COUNTRIES = {
+  us: ['United States', 'US'],
+  ca: ['Canada', 'CA'],
+  uk: ['United Kingdom', 'GB'],
+  de: ['Germany', 'DE'],
+  fr: ['France', 'FR'],
+  pl: ['Poland', 'PL'],
+};
+
+function fixOvpn(conf) {
+  const lines = String(conf || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .filter((l) => {
+      const t = l.trim();
+      return !t.startsWith('#') && !t.startsWith(';');
+    });
+  let out = lines.join('\n');
+  if (!out.includes('data-ciphers')) {
+    out += '\ndata-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:AES-128-CBC:AES-256-CBC\n';
+  }
+  return out;
+}
 
 // Common ISO-3166 alpha-2 country names
 const COUNTRY_NAMES = {
@@ -65,8 +94,26 @@ async function fetchText(url, timeoutMs = 10000) {
   }
 }
 
-async function fetchVpnGate() {
-  const text = await fetchText('http://www.vpngate.net/api/iphone/', 14000);
+async function fetchVpnGate(force = false) {
+  let text = '';
+  try {
+    if (!force && fs.existsSync(VPNGATE_CACHE_FILE)) {
+      const stat = fs.statSync(VPNGATE_CACHE_FILE);
+      if (Date.now() - stat.mtimeMs < VPNGATE_DISK_TTL_MS) {
+        text = fs.readFileSync(VPNGATE_CACHE_FILE, 'utf8');
+      }
+    }
+    if (!text) {
+      text = await fetchText('http://www.vpngate.net/api/iphone/', 14000);
+      try { fs.writeFileSync(VPNGATE_CACHE_FILE, text, 'utf8'); } catch {}
+    }
+  } catch (err) {
+    if (fs.existsSync(VPNGATE_CACHE_FILE)) {
+      text = fs.readFileSync(VPNGATE_CACHE_FILE, 'utf8');
+    } else {
+      throw err;
+    }
+  }
   const lines = text.split(/\r?\n/).filter((l) => l && !l.startsWith('*') && !l.startsWith('#'));
   const servers = [];
   // Skip header if present
@@ -106,6 +153,40 @@ async function fetchVpnGate() {
   // Sort by score descending, limit to top 120 for speed & memory
   servers.sort((a, b) => (b.score || 0) - (a.score || 0));
   return servers.slice(0, 120);
+}
+
+async function fetchVpnBook() {
+  const page = await fetchText('https://www.vpnbook.com/freevpn/openvpn', 12000);
+  const passMatches = [...page.matchAll(/Password:\s*([A-Za-z0-9]{4,20})/g)].map((m) => m[1]);
+  const pass = passMatches.find((p) => p.toLowerCase() !== 'password') || '';
+  const hosts = [...new Set([...page.matchAll(/\b([a-z]{2})(\d{1,4})\.vpnbook\.com/g)].map((m) => m[0]))];
+  const out = [];
+  for (const h of hosts) {
+    const pre = h.slice(0, 2);
+    const meta = VPNBOOK_COUNTRIES[pre];
+    if (!meta) continue;
+    const [cName, cc] = meta;
+    out.push({
+      id: stableId('vpnbook', 'ovpn', h, 443),
+      source: 'vpnbook',
+      source_label: 'VPNBook',
+      protocol: 'ovpn',
+      host: h,
+      port: 443,
+      hostname: h.split('.')[0].toUpperCase(),
+      country: cc,
+      country_name: cName,
+      latency_ms: null,
+      speed_mbps: 0,
+      score: 500,
+      sessions: 0,
+      uptime: 0,
+      auth_user: 'vpnbook',
+      auth_pass: pass,
+      connectable: false,
+    });
+  }
+  return out;
 }
 
 async function fetchMonosans() {
@@ -236,7 +317,7 @@ class ServerCatalog {
     this.lastFetch = 0;
     this.errors = {};
     this._inFlight = null;
-    this.counts = { all: 0, vpngate: 0, geonode: 0, monosans: 0, proxyscrape: 0 };
+    this.counts = { all: 0, vpngate: 0, vpnbook: 0, geonode: 0, monosans: 0, proxyscrape: 0 };
   }
 
   getFavoritesSet() {
@@ -261,8 +342,9 @@ class ServerCatalog {
 
     this._inFlight = (async () => {
       const errors = {};
-      const [vg, gn, ms, ps] = await Promise.allSettled([
-        fetchVpnGate(),
+      const [vg, vb, gn, ms, ps] = await Promise.allSettled([
+        fetchVpnGate(force),
+        fetchVpnBook(),
         fetchGeonode(),
         fetchMonosans(),
         fetchProxyScrape(),
@@ -282,6 +364,9 @@ class ServerCatalog {
       } else {
         errors.vpngate = vg.reason?.message || 'Failed';
       }
+
+      if (vb.status === 'fulfilled') merged.push(...vb.value);
+      else errors.vpnbook = vb.reason?.message || 'Failed';
 
       if (gn.status === 'fulfilled') merged.push(...gn.value);
       else errors.geonode = gn.reason?.message || 'Failed';
@@ -309,6 +394,7 @@ class ServerCatalog {
       this.counts = {
         all: this.servers.length,
         vpngate: this.servers.filter((s) => s.source === 'vpngate').length,
+        vpnbook: this.servers.filter((s) => s.source === 'vpnbook').length,
         geonode: this.servers.filter((s) => s.source === 'geonode').length,
         monosans: this.servers.filter((s) => s.source === 'monosans').length,
         proxyscrape: this.servers.filter((s) => s.source === 'proxyscrape').length,
@@ -359,10 +445,29 @@ class ServerCatalog {
     return this.servers.find((s) => s.id === id) || null;
   }
 
-  getOvpnConfig(id) {
+  async getOvpnConfig(id) {
+    const srv = this.getById(id);
+    if (!srv) return null;
+    if (srv.source === 'vpnbook') {
+      const conf = await fetchText(`https://www.vpnbook.com/api/openvpn?hostname=${encodeURIComponent(srv.host)}&protocol=tcp443`, 15000);
+      if (!conf.includes('<ca>')) throw new Error('VPNBook did not return a valid OpenVPN config');
+      return fixOvpn(conf);
+    }
     const b64 = this.ovpnMap.get(id);
     if (!b64) return null;
-    return Buffer.from(b64, 'base64').toString('utf8');
+    return fixOvpn(Buffer.from(b64, 'base64').toString('utf8'));
+  }
+
+  best(country = '') {
+    const c = String(country || '').toUpperCase();
+    const connectable = this.servers
+      .filter((s) => s.connectable && (!c || s.country === c))
+      .sort((a, b) => (b.uptime - a.uptime) || ((a.latency_ms ?? 99999) - (b.latency_ms ?? 99999)));
+    if (connectable[0]) return connectable[0];
+    const ovpn = this.servers
+      .filter((s) => !c || s.country === c)
+      .sort((a, b) => (b.score || 0) - (a.score || 0));
+    return ovpn[0] || null;
   }
 
   pickFallback(country, excludeSet = new Set(), preferredProtocol = null) {

@@ -8,7 +8,7 @@ let modalEl = null;
 let currentSource = 'all';
 let searchQuery = '';
 let searchTimer = null;
-let lastCounts = { all: 0, favorites: 0, vpngate: 0, geonode: 0, monosans: 0, proxyscrape: 0 };
+let lastCounts = { all: 0, favorites: 0, vpngate: 0, vpnbook: 0, geonode: 0, monosans: 0, proxyscrape: 0 };
 let loading = false;
 
 function flagEmoji(code) {
@@ -155,6 +155,7 @@ function renderPills(counts) {
     { id: 'all', label: 'All' },
     { id: 'favorites', label: 'Favorites' },
     { id: 'vpngate', label: 'VPN Gate' },
+    { id: 'vpnbook', label: 'VPNBook' },
     { id: 'geonode', label: 'GeoNode' },
     { id: 'monosans', label: 'Monosans' },
     { id: 'proxyscrape', label: 'ProxyScrape' },
@@ -180,7 +181,7 @@ function renderServers(data) {
   lastCounts = data.counts || lastCounts;
   renderPills(lastCounts);
 
-  const activeSources = ['vpngate', 'geonode', 'monosans', 'proxyscrape'].filter((k) => (lastCounts[k] || 0) > 0).length;
+  const activeSources = ['vpngate', 'vpnbook', 'geonode', 'monosans', 'proxyscrape'].filter((k) => (lastCounts[k] || 0) > 0).length;
   subtitleEl.textContent = `${lastCounts.all} free servers from ${activeSources} sources${data.total_matched !== lastCounts.all ? ` · ${data.total_matched} shown` : ''}`;
 
   if (!data.servers || data.servers.length === 0) {
@@ -194,6 +195,7 @@ function renderServers(data) {
     if (s.speed_mbps > 0) details.push(`${s.speed_mbps} Mbps`);
     if (s.latency_ms) details.push(`${s.latency_ms} ms`);
     if (s.uptime > 0) details.push(`${s.uptime}% up`);
+    if (s.source === 'vpnbook' && s.auth_pass) details.push(`login: ${s.auth_user}/${s.auth_pass}`);
 
     const actionHtml = s.connectable
       ? `<button type="button" class="sp-btn" data-connect="${s.id}">Connect</button>`

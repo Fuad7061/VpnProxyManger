@@ -583,19 +583,32 @@ async function main() {
           return sendJson(res, 200, { ok: true, id, socks_port: socksPort, profile: ipc.serializeProfile(profile) });
         }
 
+        const bestMatch = pathname === '/api/catalog/best' && req.method === 'GET';
+        if (bestMatch) {
+          await catalog.ensureFresh(false);
+          const pick = catalog.best(reqUrl.searchParams.get('country') || '');
+          if (!pick) return sendJson(res, 404, { ok: false, error: 'No server found for that country' });
+          return sendJson(res, 200, { ok: true, server: pick });
+        }
+
         const ovpnMatch = pathname.match(/^\/api\/catalog\/ovpn\/([^/]+)$/);
         if (ovpnMatch && req.method === 'GET') {
           const id = decodeURIComponent(ovpnMatch[1]);
           const srv = catalog.getById(id);
-          const ovpn = catalog.getOvpnConfig(id);
-          if (!srv || !ovpn) return sendJson(res, 404, { error: 'OpenVPN config not found' });
-          const safeName = `${srv.country}_${srv.hostname}`.replace(/[^a-zA-Z0-9_-]/g, '_') + '.ovpn';
-          res.writeHead(200, {
-            'Content-Type': 'application/x-openvpn-profile; charset=utf-8',
-            'Content-Disposition': `attachment; filename="${safeName}"`,
-            'Content-Length': Buffer.byteLength(ovpn, 'utf8'),
-          });
-          return res.end(ovpn);
+          if (!srv) return sendJson(res, 404, { error: 'OpenVPN config not found' });
+          try {
+            const ovpn = await catalog.getOvpnConfig(id);
+            if (!ovpn) return sendJson(res, 404, { error: 'OpenVPN config not found' });
+            const safeName = `${srv.country}_${srv.hostname}`.replace(/[^a-zA-Z0-9_-]/g, '_') + '.ovpn';
+            res.writeHead(200, {
+              'Content-Type': 'application/x-openvpn-profile; charset=utf-8',
+              'Content-Disposition': `attachment; filename="${safeName}"`,
+              'Content-Length': Buffer.byteLength(ovpn, 'utf8'),
+            });
+            return res.end(ovpn);
+          } catch (err) {
+            return sendJson(res, 502, { error: err.message });
+          }
         }
       }
 
