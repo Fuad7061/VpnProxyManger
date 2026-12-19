@@ -235,7 +235,13 @@ function renderServers(data) {
     return;
   }
 
-  listEl.innerHTML = data.servers.map((s) => {
+  const ovpnNotice = (currentSource === 'vpngate' || currentSource === 'vpnbook')
+    ? `<div style="padding:8px 12px;border-radius:10px;border:1px solid rgba(245,185,66,0.3);background:rgba(245,185,66,0.08);font-size:11.5px;line-height:1.4">
+         <strong>OpenVPN (.ovpn) files only:</strong> Use <strong>↓ .ovpn</strong> in your OpenVPN desktop/mobile app (they cannot be uploaded to <em>Add proxy</em>, which is for WireGuard <code>.conf</code> files). For instant one-click dashboard proxies, pick <strong>GeoNode</strong>, <strong>Monosans</strong>, <strong>ProxyScrape</strong>, or use <strong>⚡ Auto-find verified proxy</strong> above.
+       </div>`
+    : '';
+
+  listEl.innerHTML = ovpnNotice + data.servers.map((s) => {
     const details = [];
     details.push(s.hostname);
     if (s.speed_mbps > 0) details.push(`${s.speed_mbps} Mbps`);
@@ -247,7 +253,7 @@ function renderServers(data) {
 
     const actionHtml = s.connectable
       ? `<button type="button" class="sp-btn" data-connect="${s.id}">Connect</button>`
-      : `<a class="sp-btn ovpn" href="/api/catalog/ovpn/${encodeURIComponent(s.id)}" download style="text-decoration:none">.ovpn</a>`;
+      : `<a class="sp-btn ovpn" href="/api/catalog/ovpn/${encodeURIComponent(s.id)}" download title="Download for OpenVPN desktop/mobile app (cannot be uploaded to WireGuard Add proxy)" style="text-decoration:none">↓ .ovpn</a>`;
 
     return `
       <div class="sp-card">
