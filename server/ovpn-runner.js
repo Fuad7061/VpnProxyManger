@@ -5,6 +5,15 @@ const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const { PATHS } = require('./config');
 
+function runIp(args) {
+  try {
+    execFileSync('ip', args, { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function hasBinary(name) {
   try {
     return Boolean(execFileSync('which', [name], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim());
@@ -82,7 +91,9 @@ class OpenVpnManager {
     fs.writeFileSync(confFile, clean, { mode: 0o600 });
 
     const args = ['--config', confFile, '--verb', '3'];
-    const devName = `tun${this.nextTunIndex++}`;
+    const tunIndex = this.nextTunIndex++;
+    const devName = `tun${tunIndex}`;
+    const tableId = 100 + tunIndex;
     args.push('--dev', devName, '--dev-type', 'tun');
 
     // Pass --auth-user-pass whenever the user supplied explicit username & password OR the .ovpn asks for it
@@ -97,11 +108,13 @@ class OpenVpnManager {
       ovpnProc: null,
       socksProc: null,
       devName,
+      tableId,
       authFile,
       confFile,
       startedAt: Date.now(),
       stopping: false,
       localIp: '',
+      peerIp: '',
     };
     this.sessions.set(id, session);
 
@@ -114,13 +127,31 @@ class OpenVpnManager {
         if (!line) continue;
         this.appendLog(id, line);
 
-        // Capture assigned tunnel IP for binding microsocks when tunnel comes up
-        const ipMatch = line.match(/TUN\/TAP device .* opened|ifconfig\s+(\d+\.\d+\.\d+\.\d+)/i);
-        if (ipMatch && ipMatch[1]) session.localIp = ipMatch[1];
+        // Capture assigned tunnel IP for policy routing + microsocks binding (supports OpenVPN 2.6 & 2.7 logs)
+        const ptpMatch = line.match(/net_addr_ptp_v4_add:\s*(\d+\.\d+\.\d+\.\d+)\s+peer\s+(\d+\.\d+\.\d+\.\d+)/i);
+        if (ptpMatch) {
+          session.localIp = ptpMatch[1];
+          session.peerIp = ptpMatch[2];
+        } else {
+          const ifcMatch = line.match(/ifconfig\s+(\d+\.\d+\.\d+\.\d+)/i);
+          if (ifcMatch) session.localIp = ifcMatch[1];
+        }
 
         if (/Initialization Sequence Completed/i.test(line)) {
-          this.appendLog(id, `--- OpenVPN connected (${devName}) ---`);
-          // Launch lightweight microsocks bound to tunnel IP if available
+          this.appendLog(id, `--- OpenVPN connected (${devName}${session.localIp ? ` @ ${session.localIp}` : ''}) ---`);
+
+          // Isolated Linux policy routing table: packets bound to session.localIp exit ONLY via devName
+          // without modifying the container's default route or affecting Coolify.
+          if (session.localIp) {
+            runIp(['route', 'replace', 'default', 'dev', devName, 'table', String(session.tableId)]);
+            runIp(['rule', 'del', 'from', session.localIp, 'table', String(session.tableId)]);
+            const okRule = runIp(['rule', 'add', 'from', session.localIp, 'table', String(session.tableId)]);
+            this.appendLog(id, okRule
+              ? `--- Policy route ready: from ${session.localIp} -> ${devName} (table ${session.tableId}) ---`
+              : `WARNING: Could not add ip rule for ${session.localIp} (check NET_ADMIN)`);
+          }
+
+          // Launch lightweight microsocks bound to tunnel IP
           if (caps.microsocks && !session.socksProc) {
             const msArgs = ['-i', bindHost, '-p', String(socksPort)];
             if (session.localIp) msArgs.push('-b', session.localIp);
@@ -156,6 +187,10 @@ class OpenVpnManager {
       const wasStopping = session.stopping;
       if (session.socksProc) {
         try { session.socksProc.kill('SIGTERM'); } catch {}
+      }
+      if (session.localIp) {
+        runIp(['rule', 'del', 'from', session.localIp, 'table', String(session.tableId)]);
+        runIp(['route', 'flush', 'table', String(session.tableId)]);
       }
       this.sessions.delete(id);
       if (wasStopping) {
