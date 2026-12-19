@@ -6,6 +6,7 @@ const { spawn } = require('child_process');
 const { ENV, findWireproxy } = require('./config');
 const { buildWireproxyConfig } = require('./wgconf');
 const { UpstreamRelayManager } = require('./relay');
+const { OpenVpnManager } = require('./ovpn-runner');
 
 function findFreeLocalPort() {
   return new Promise((resolve, reject) => {
@@ -62,6 +63,15 @@ class WireproxyRunner {
     this.logs = new Map(); // id -> string[]
     this.runtime = new Map(); // id -> { status, message, exit_ip, country, latency_ms, last_check, checking, rx_bytes, tx_bytes, rx_rate, tx_rate, handshake }
     this.relays = new UpstreamRelayManager();
+    this.ovpn = new OpenVpnManager(
+      (id, line) => this.appendLog(id, line),
+      (id, status, message) => {
+        const rt = this.getRuntime(id);
+        rt.status = status;
+        rt.message = message || '';
+        this.onChange();
+      }
+    );
     this._metricsTimer = null;
     this._shuttingDown = false;
   }
@@ -146,23 +156,45 @@ class WireproxyRunner {
   }
 
   isRunning(id) {
-    return this.procs.has(id) || this.relays.isRunning(id);
+    return this.procs.has(id) || this.relays.isRunning(id) || this.ovpn.isRunning(id);
   }
 
   getRunningCount() {
-    return this.procs.size + this.relays.relays.size;
+    return this.procs.size + this.relays.relays.size + this.ovpn.sessions.size;
   }
 
   getStartedAt(id) {
     const entry = this.procs.get(id);
     if (entry) return entry.startedAt;
-    return this.relays.getStartedAt(id);
+    return this.relays.getStartedAt(id) || this.ovpn.getStartedAt(id);
   }
 
   async start(id, { isAutoRestart = false } = {}) {
     const profile = this.store.findProfile(id);
     if (!profile) throw new Error('Proxy not found');
     if (this.isRunning(id)) return;
+
+    // Built-in OpenVPN mode for VPN Gate / VPNBook
+    if (profile.kind === 'openvpn') {
+      const bindHost = this.store.settings.listen_lan ? '0.0.0.0' : '127.0.0.1';
+      const ovpnText = this.store.readConfig(id);
+      if (!ovpnText) throw new Error('OpenVPN config missing');
+      const rt = this.getRuntime(id);
+      rt.status = 'starting';
+      rt.message = '';
+      profile.enabled = true;
+      this.store.scheduleSave();
+      await this.ovpn.start({
+        id,
+        ovpnConfig: ovpnText,
+        username: profile.username || '',
+        password: this.store.getProfilePassword(profile) || '',
+        bindHost,
+        socksPort: profile.socks_port,
+      });
+      this.onChange();
+      return;
+    }
 
     // Lightweight pure-Node TCP relay mode for free country proxies (Monosans/GeoNode/ProxyScrape)
     if (profile.kind === 'relay' && profile.upstream_host && profile.upstream_port) {
@@ -351,6 +383,18 @@ class WireproxyRunner {
       this.store.scheduleSave();
     }
 
+    if (this.ovpn.isRunning(id)) {
+      await this.ovpn.stop(id);
+      rt.status = 'stopped';
+      rt.exit_ip = '';
+      rt.latency_ms = null;
+      rt.rx_rate = 0;
+      rt.tx_rate = 0;
+      rt.checking = false;
+      this.onChange();
+      return;
+    }
+
     if (this.relays.isRunning(id)) {
       await this.relays.stop(id);
       this.appendLog(id, '--- Relay stopped ---');
@@ -423,6 +467,7 @@ class WireproxyRunner {
     await Promise.allSettled([
       ...ids.map((id) => this.stop(id, { keepEnabled: true })),
       this.relays.stopAll(),
+      this.ovpn.stopAll(),
     ]);
   }
 

@@ -5,6 +5,10 @@ services:
       dockerfile: Dockerfile
     container_name: vpn-proxy-manager
     restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
     environment:
       - PORT=3000
       - DATA_DIR=/data

@@ -608,8 +608,70 @@ async function main() {
           await catalog.ensureFresh(false);
           let srv = catalog.getById(String(body.id || ''));
           if (!srv) return sendJson(res, 404, { ok: false, error: 'Server not found in catalog' });
-          if (!srv.connectable) {
-            return sendJson(res, 400, { ok: false, error: 'OpenVPN servers (.ovpn) require OpenVPN / TUN. Download the .ovpn file or use a SOCKS5/HTTP server.' });
+
+          // One-click OpenVPN connect (VPN Gate & VPNBook)
+          if (srv.protocol === 'ovpn') {
+            const caps = runner.ovpn.getCapabilities();
+            if (!caps.ready) {
+              return sendJson(res, 400, {
+                ok: false,
+                error: !caps.openvpn
+                  ? 'openvpn is not installed in this container.'
+                  : 'OpenVPN needs /dev/net/tun and NET_ADMIN. Redeploy using docker-compose.yml (already configured).',
+              });
+            }
+            const ovpnText = await catalog.getOvpnConfig(srv.id);
+            if (!ovpnText) return sendJson(res, 502, { ok: false, error: 'Could not download OpenVPN config from provider.' });
+
+            const user = body.username || srv.auth_user || (srv.source === 'vpngate' ? 'vpn' : '');
+            const pass = body.password || srv.auth_pass || (srv.source === 'vpngate' ? 'vpn' : '');
+            const { socksPort } = store.allocatePortPair();
+            const id = crypto.randomBytes(6).toString('hex');
+            const profile = {
+              id,
+              name: String(body.name || `${srv.country_name} (${srv.source_label})`).trim(),
+              account: `Free · ${srv.country}`,
+              server: `${srv.source_label} · ${srv.hostname}`,
+              endpoint: srv.host,
+              key_id: '',
+              socks_port: socksPort,
+              http_port: 0,
+              username: user,
+              password_enc: '',
+              enabled: true,
+              tunnel_domains: [],
+              via: '',
+              last: {},
+              is_warp: false,
+              kind: 'openvpn',
+              provider: srv.source_label,
+              target_country: srv.country,
+              auto_fallback: false,
+              pinned: Boolean(body.pinned),
+            };
+            if (pass) store.setProfilePassword(profile, pass);
+            store.writeConfig(id, ovpnText);
+            store.profiles.push(profile);
+            store.saveNow();
+
+            try {
+              await runner.start(id);
+              setTimeout(() => health.enqueue(id), 4500).unref();
+            } catch (err) {
+              return sendJson(res, 400, { ok: false, error: err.message });
+            }
+            broadcastChange();
+            return sendJson(res, 200, {
+              ok: true,
+              id,
+              protocol: 'ovpn',
+              port: socksPort,
+              socks_port: socksPort,
+              http_port: 0,
+              exit_ip: '',
+              latency_ms: srv.latency_ms,
+              profile: ipc.serializeProfile(profile),
+            });
           }
 
           const pinned = Boolean(body.pinned);

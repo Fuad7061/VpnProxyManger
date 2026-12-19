@@ -18,7 +18,7 @@ RUN apk add --no-cache curl tar \
 # Stage 2: Minimal, fast, low-CPU production image
 FROM node:22-alpine
 
-RUN apk add --no-cache curl ca-certificates tini openvpn
+RUN apk add --no-cache curl ca-certificates tini openvpn microsocks iproute2
 
 COPY --from=wireproxy-fetch /usr/local/bin/wireproxy /usr/local/bin/wireproxy
 

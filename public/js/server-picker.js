@@ -236,8 +236,8 @@ function renderServers(data) {
   }
 
   const ovpnNotice = (currentSource === 'vpngate' || currentSource === 'vpnbook')
-    ? `<div style="padding:8px 12px;border-radius:10px;border:1px solid rgba(245,185,66,0.3);background:rgba(245,185,66,0.08);font-size:11.5px;line-height:1.4">
-         <strong>OpenVPN (.ovpn) files only:</strong> Use <strong>↓ .ovpn</strong> in your OpenVPN desktop/mobile app (they cannot be uploaded to <em>Add proxy</em>, which is for WireGuard <code>.conf</code> files). For instant one-click dashboard proxies, pick <strong>GeoNode</strong>, <strong>Monosans</strong>, <strong>ProxyScrape</strong>, or use <strong>⚡ Auto-find verified proxy</strong> above.
+    ? `<div style="padding:8px 12px;border-radius:10px;border:1px solid rgba(59,130,246,0.3);background:rgba(59,130,246,0.08);font-size:11.5px;line-height:1.4">
+         <strong>One-click OpenVPN:</strong> Click <strong>Connect</strong> to auto-download &amp; start the tunnel (credentials auto-filled for VPN Gate &amp; VPNBook). Requires <code>/dev/net/tun</code> + <code>NET_ADMIN</code> (already enabled in <code>docker-compose.yml</code>).
        </div>`
     : '';
 
@@ -251,9 +251,10 @@ function renderServers(data) {
     if (s.verified) details.push(`✅ ${s.vps_latency_ms}ms here`);
     else if (s.failed_here) details.push('✕ unreachable here');
 
-    const actionHtml = s.connectable
-      ? `<button type="button" class="sp-btn" data-connect="${s.id}">Connect</button>`
-      : `<a class="sp-btn ovpn" href="/api/catalog/ovpn/${encodeURIComponent(s.id)}" download title="Download for OpenVPN desktop/mobile app (cannot be uploaded to WireGuard Add proxy)" style="text-decoration:none">↓ .ovpn</a>`;
+    const actionHtml = s.protocol === 'ovpn'
+      ? `<button type="button" class="sp-btn" data-connect="${s.id}" data-ovpn="1">Connect</button>
+         <a class="sp-btn ovpn" href="/api/catalog/ovpn/${encodeURIComponent(s.id)}" download title="Download .ovpn file" style="text-decoration:none;padding:5px 7px">↓</a>`
+      : `<button type="button" class="sp-btn" data-connect="${s.id}">Connect</button>`;
 
     return `
       <div class="sp-card">
@@ -301,8 +302,12 @@ function renderServers(data) {
           method: 'POST',
           body: JSON.stringify({ id, pinned: isStatic, auto_fallback: !isStatic }),
         });
-        const extra = res.switched_from ? ' (auto-switched to working server)' : '';
-        toast(`Connected ${res.protocol.toUpperCase()} :${res.port} · ${res.exit_ip} (${res.latency_ms}ms)${extra}`);
+        if (res.protocol === 'ovpn') {
+          toast(`Starting OpenVPN tunnel on SOCKS5 :${res.port} — check Logs tab for status`);
+        } else {
+          const extra = res.switched_from ? ' (auto-switched to working server)' : '';
+          toast(`Connected ${res.protocol.toUpperCase()} :${res.port} · ${res.exit_ip} (${res.latency_ms}ms)${extra}`);
+        }
         btn.textContent = '✓ On';
       } catch (e) {
         toast(e.message, 'error');
