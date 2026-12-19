@@ -623,8 +623,8 @@ async function main() {
             const ovpnText = await catalog.getOvpnConfig(srv.id);
             if (!ovpnText) return sendJson(res, 502, { ok: false, error: 'Could not download OpenVPN config from provider.' });
 
-            const user = body.username || srv.auth_user || (srv.source === 'vpngate' ? 'vpn' : '');
-            const pass = body.password || srv.auth_pass || (srv.source === 'vpngate' ? 'vpn' : '');
+            const user = body.username || srv.auth_user || '';
+            const pass = body.password || srv.auth_pass || '';
             const { socksPort } = store.allocatePortPair();
             const id = crypto.randomBytes(6).toString('hex');
             const profile = {
@@ -656,7 +656,6 @@ async function main() {
 
             try {
               await runner.start(id);
-              setTimeout(() => health.enqueue(id), 4500).unref();
             } catch (err) {
               return sendJson(res, 400, { ok: false, error: err.message });
             }

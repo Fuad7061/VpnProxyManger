@@ -64,6 +64,7 @@ class OpenVpnManager {
     const confFile = path.join(dir, `${id}.ovpn`);
     const authFile = path.join(dir, `${id}.auth`);
 
+    const rawHasAuthDirective = /^\s*auth-user-pass\b/im.test(String(ovpnConfig || ''));
     // Ensure safe isolated tunnel (does not hijack container default route or kill Coolify dashboard!)
     let clean = String(ovpnConfig || '')
       .replace(/\r\n/g, '\n')
@@ -84,7 +85,13 @@ class OpenVpnManager {
     const devName = `tun${this.nextTunIndex++}`;
     args.push('--dev', devName, '--dev-type', 'tun');
 
-    if (username && password) {
+    // Only pass --auth-user-pass when credentials are provided AND either the .ovpn asks for it
+    // (e.g., VPNBook) or the user explicitly supplied them. VPN Gate SoftEther uses anonymous auth
+    // when no auth-user-pass directive is sent, avoiding false AUTH_FAILED rejections.
+    if (username && password && rawHasAuthDirective) {
+      fs.writeFileSync(authFile, `${username}\n${password}\n`, { mode: 0o600 });
+      args.push('--auth-user-pass', authFile);
+    } else if (username && password && !/opengw\.net|vpngate/i.test(clean)) {
       fs.writeFileSync(authFile, `${username}\n${password}\n`, { mode: 0o600 });
       args.push('--auth-user-pass', authFile);
     }
