@@ -74,12 +74,11 @@ class HealthChecker {
 
     try {
       // Lightweight Cloudflare trace endpoint: fast, reliable, no rate limits, returns ip + loc
-      const out = await runCurl([
-        '-sS',
-        '-m', String(timeoutSec),
-        '--proxy', proxyUrl,
-        'https://www.cloudflare.com/cdn-cgi/trace',
-      ], ENV.healthTimeoutMs + 2000);
+      // Force IPv4 (--socks5 + -4) for OpenVPN tunnels so microsocks bound to IPv4 tun IP never drops on AAAA records.
+      const curlArgs = profile.kind === 'openvpn'
+        ? ['-4', '-sS', '-m', String(timeoutSec), '--socks5', `127.0.0.1:${profile.socks_port}`, 'https://www.cloudflare.com/cdn-cgi/trace']
+        : ['-sS', '-m', String(timeoutSec), '--proxy', proxyUrl, 'https://www.cloudflare.com/cdn-cgi/trace'];
+      const out = await runCurl(curlArgs, ENV.healthTimeoutMs + 2000);
 
       if (!this.runner.isRunning(id)) return;
 

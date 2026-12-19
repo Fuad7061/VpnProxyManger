@@ -143,21 +143,25 @@ class OpenVpnManager {
           // Isolated Linux policy routing table: packets bound to session.localIp exit ONLY via devName
           // without modifying the container's default route or affecting Coolify.
           if (session.localIp) {
-            runIp(['route', 'replace', 'default', 'dev', devName, 'table', String(session.tableId)]);
+            const routeArgs = session.peerIp
+              ? ['route', 'replace', 'default', 'via', session.peerIp, 'dev', devName, 'table', String(session.tableId)]
+              : ['route', 'replace', 'default', 'dev', devName, 'table', String(session.tableId)];
+            runIp(routeArgs);
             runIp(['rule', 'del', 'from', session.localIp, 'table', String(session.tableId)]);
             const okRule = runIp(['rule', 'add', 'from', session.localIp, 'table', String(session.tableId)]);
             this.appendLog(id, okRule
-              ? `--- Policy route ready: from ${session.localIp} -> ${devName} (table ${session.tableId}) ---`
+              ? `--- Policy route ready: from ${session.localIp} -> ${session.peerIp || devName} (table ${session.tableId}) ---`
               : `WARNING: Could not add ip rule for ${session.localIp} (check NET_ADMIN)`);
           }
 
-          // Launch lightweight microsocks bound to tunnel IP
+          // Launch lightweight microsocks bound to tunnel IPv4 address
           if (caps.microsocks && !session.socksProc) {
             const msArgs = ['-i', bindHost, '-p', String(socksPort)];
             if (session.localIp) msArgs.push('-b', session.localIp);
             try {
               const sp = spawn('microsocks', msArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
               session.socksProc = sp;
+              sp.stdout.on('data', (d) => this.appendLog(id, `[socks] ${d.toString('utf8').trim()}`));
               sp.stderr.on('data', (d) => this.appendLog(id, `[socks] ${d.toString('utf8').trim()}`));
               sp.on('error', (e) => this.appendLog(id, `[socks] ERROR: ${e.message}`));
               this.appendLog(id, `--- SOCKS5 proxy listening on ${bindHost}:${socksPort} via ${devName} ---`);
