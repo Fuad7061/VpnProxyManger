@@ -1,0 +1,165 @@
+'use strict';
+
+const { execFile } = require('child_process');
+const { ENV } = require('./config');
+
+function buildCurlProxyUrl(profile, password) {
+  const host = '127.0.0.1';
+  const auth = profile.username && password
+    ? `${encodeURIComponent(profile.username)}:${encodeURIComponent(password)}@`
+    : '';
+  return `socks5h://${auth}${host}:${profile.socks_port}`;
+}
+
+function runCurl(args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const child = execFile('curl', args, { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) return reject(new Error(stderr?.trim() || err.message));
+      resolve(stdout.trim());
+    });
+    child.on('error', reject);
+  });
+}
+
+class HealthChecker {
+  constructor(store, runner, onChange) {
+    this.store = store;
+    this.runner = runner;
+    this.onChange = onChange;
+    this._queue = [];
+    this._active = 0;
+    this._timer = null;
+  }
+
+  enqueue(id) {
+    if (!this.runner.isRunning(id)) return;
+    if (this._queue.includes(id)) return;
+    this._queue.push(id);
+    this._drain();
+  }
+
+  _drain() {
+    while (this._active < ENV.maxConcurrentChecks && this._queue.length > 0) {
+      const id = this._queue.shift();
+      this._active += 1;
+      this.checkOne(id)
+        .catch(() => {})
+        .finally(() => {
+          this._active -= 1;
+          this._drain();
+        });
+    }
+  }
+
+  async checkOne(id) {
+    const profile = this.store.findProfile(id);
+    if (!profile || !this.runner.isRunning(id)) return;
+    const rt = this.runner.getRuntime(id);
+    if (rt.checking) return;
+
+    rt.checking = true;
+    this.onChange();
+
+    const password = this.store.getProfilePassword(profile);
+    const proxyUrl = buildCurlProxyUrl(profile, password);
+    const started = Date.now();
+    const timeoutSec = Math.max(4, Math.ceil(ENV.healthTimeoutMs / 1000));
+
+    try {
+      // Lightweight Cloudflare trace endpoint: fast, reliable, no rate limits, returns ip + loc
+      const out = await runCurl([
+        '-sS',
+        '-m', String(timeoutSec),
+        '--proxy', proxyUrl,
+        'https://www.cloudflare.com/cdn-cgi/trace',
+      ], ENV.healthTimeoutMs + 2000);
+
+      if (!this.runner.isRunning(id)) return;
+
+      const latency = Date.now() - started;
+      const ipMatch = out.match(/^ip=(.+)$/m);
+      const locMatch = out.match(/^loc=(.+)$/m);
+      const ip = ipMatch ? ipMatch[1].trim() : '';
+      const country = locMatch ? locMatch[1].trim().toUpperCase() : '';
+
+      if (!ip) {
+        throw new Error('Empty response from trace endpoint');
+      }
+
+      rt.status = 'running';
+      rt.exit_ip = ip;
+      rt.country = country;
+      rt.latency_ms = latency;
+      rt.message = '';
+      rt.last_check = Math.floor(Date.now() / 1000);
+
+      profile.last = { ip, country, latency_ms: latency, at: rt.last_check };
+      this.store.scheduleSave();
+    } catch (err) {
+      if (!this.runner.isRunning(id)) return;
+      rt.status = 'unstable';
+      rt.latency_ms = null;
+      rt.message = 'Cannot reach the internet through the proxy';
+      rt.last_check = Math.floor(Date.now() / 1000);
+      this.runner.appendLog(id, `Health check failed: ${err.message}`);
+    } finally {
+      rt.checking = false;
+      this.onChange();
+    }
+  }
+
+  async speedTest(id) {
+    const profile = this.store.findProfile(id);
+    if (!profile) throw new Error('Proxy not found');
+    if (!this.runner.isRunning(id)) throw new Error('Proxy is not running');
+
+    const password = this.store.getProfilePassword(profile);
+    const proxyUrl = buildCurlProxyUrl(profile, password);
+
+    const out = await runCurl([
+      '-sS',
+      '-o', '/dev/null',
+      '-w', '%{speed_download}',
+      '-m', '45',
+      '--proxy', proxyUrl,
+      ENV.speedTestUrl,
+    ], 48000);
+
+    const bytesPerSec = Number.parseFloat(out);
+    if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) {
+      throw new Error('Speed test failed');
+    }
+    const mbps = (bytesPerSec * 8) / 1_000_000;
+    return Math.round(mbps * 10) / 10;
+  }
+
+  startLoop() {
+    if (this._timer) return;
+    let tick = 0;
+    this._timer = setInterval(() => {
+      tick += 5;
+      const interval = Math.max(20, Number(this.store.settings.check_interval_secs) || 90);
+      const nowSec = Math.floor(Date.now() / 1000);
+      for (const p of this.store.profiles) {
+        if (!this.runner.isRunning(p.id)) continue;
+        const rt = this.runner.getRuntime(p.id);
+        const age = nowSec - (rt.last_check || 0);
+        // Check newly started proxies quickly, others at configured interval
+        const due = (rt.status === 'starting' && age >= 5) || age >= interval;
+        if (due && !rt.checking) {
+          this.enqueue(p.id);
+        }
+      }
+    }, 5000);
+    this._timer.unref();
+  }
+
+  stopLoop() {
+    if (this._timer) {
+      clearInterval(this._timer);
+      this._timer = null;
+    }
+  }
+}
+
+module.exports = { HealthChecker };

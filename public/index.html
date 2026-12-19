@@ -1,0 +1,455 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="author" content="duckmartians">
+  <title>VPN Proxy Manager - duckmartians</title>
+  <script src="js/theme-boot.js"></script>
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/table.css">
+  <link rel="stylesheet" href="css/dialog.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="img/logo.png" alt="" width="34" height="34">
+      <div>
+        <strong>VPN Proxy Manager</strong>
+        <span class="by">duckmartians</span>
+      </div>
+    </div>
+
+    <p class="eyebrow side"><span data-i18n="side.status">Trạng thái</span></p>
+    <nav id="status-filters" class="side-nav" data-i18n-aria="aria.statusFilter" aria-label="Lọc theo trạng thái"></nav>
+
+    <p class="eyebrow side"><span data-i18n="common.account">Nhóm</span></p>
+    <nav id="account-filters" class="side-nav grow" data-i18n-aria="aria.accountFilter" aria-label="Lọc theo nhóm"></nav>
+
+    <div id="update-card" class="update-card" hidden="">
+      <strong id="update-title"></strong>
+      <span id="update-text" class="muted"></span>
+      <button id="update-apply" class="btn primary wide center"><span data-i18n="update.now">Cập nhật ngay</span></button>
+    </div>
+    <button id="btn-settings" class="btn ghost wide"><span data-icon="settings"></span><span data-i18n="settings.title">Cài đặt</span></button>
+    <div class="author">
+      <button id="btn-check-update" class="social-link version" type="button" data-i18n-aria="update.check" aria-label="Kiểm tra cập nhật"><span data-icon="refresh"></span><span id="version-text"></span></button>
+      <span id="social" class="social"></span>
+    </div>
+  </aside>
+
+  <div class="content">
+    <header class="page-head">
+      <span class="page-icon"><span data-icon="plug"></span></span>
+      <div class="page-title">
+        <h1 data-i18n="page.title">Proxy</h1>
+        <p class="muted summary">
+          <span id="summary"><span data-i18n="common.loading">Đang tải...</span></span>
+          <span id="listen-info" class="listen"></span>
+          <button id="btn-clear-filter" class="link" type="button" hidden=""><span data-i18n="filter.clear">Bỏ lọc</span></button>
+        </p>
+      </div>
+      <label class="search">
+        <span data-icon="search"></span>
+        <input id="search" type="text" data-i18n-ph="search.placeholder" placeholder="Tìm theo tên, máy chủ, IP (Ctrl+F)" data-i18n-aria="aria.search" aria-label="Tìm proxy">
+      </label>
+      <span class="split-btn">
+        <button id="btn-add" class="btn primary"><span data-icon="plus"></span><span data-i18n="add.title">Thêm proxy</span></button>
+        <button id="btn-add-more" class="btn primary caret-btn" type="button" aria-haspopup="menu" data-i18n-aria="add.more" aria-label="Cách thêm khác"><span data-icon="caret"></span></button>
+      </span>
+    </header>
+
+    <section id="stats" class="stats" data-i18n-aria="aria.overview" aria-label="Tổng quan"></section>
+    <div id="banners"></div>
+
+    <div id="toolbar" class="toolbar">
+      <button id="btn-start-shown" class="btn primary"><span data-icon="play"></span><span class="text"><span data-i18n="toolbar.startAll">Bật tất cả</span></span></button>
+      <button id="btn-stop-shown" class="btn"><span data-icon="stopSq"></span><span class="text"><span data-i18n="toolbar.stopAll">Tắt tất cả</span></span></button>
+      <button id="btn-group-view" class="btn" aria-pressed="false"><span data-icon="layers"></span><span class="text"><span data-i18n="group.view">Gom theo nhóm</span></span></button>
+      <span class="spacer"></span>
+      <label class="field-inline">
+        <span><span data-i18n="toolbar.format">Dạng sao chép</span></span>
+        <select id="copy-format"></select>
+      </label>
+      <button id="btn-copy-all" class="btn"><span data-icon="copy"></span><span class="text"><span data-i18n="common.copy">Sao chép</span></span></button>
+      <button id="btn-export" class="btn"><span data-icon="download"></span><span class="text"><span data-i18n="toolbar.export">Xuất file</span></span></button>
+    </div>
+
+    <div id="bulk-bar" class="toolbar bulk" hidden="">
+      <strong id="bulk-count"></strong>
+      <button id="bulk-start" class="btn"><span data-icon="play"></span><span data-i18n="common.start">Bật</span></button>
+      <button id="bulk-stop" class="btn"><span data-icon="stopSq"></span><span data-i18n="common.stop">Tắt</span></button>
+      <button id="bulk-account" class="btn"><span data-icon="user"></span><span data-i18n="bulk.account">Chuyển vào nhóm</span></button>
+      <button id="bulk-cred" class="btn"><span data-icon="key"></span><span data-i18n="bulk.cred">Đặt mật khẩu</span></button>
+      <button id="bulk-check" class="btn"><span data-icon="refresh"></span><span data-i18n="common.check">Kiểm tra</span></button>
+      <button id="bulk-copy" class="btn"><span data-icon="copy"></span><span data-i18n="common.copy">Sao chép</span></button>
+      <span class="spacer"></span>
+      <button id="bulk-delete" class="btn danger-outline"><span data-icon="trash"></span><span data-i18n="common.delete">Xoá</span></button>
+      <button id="bulk-clear" class="btn ghost"><span data-i18n="bulk.clear">Bỏ chọn</span></button>
+    </div>
+
+    <main>
+      <div id="table" class="table" role="table" data-i18n-aria="aria.table" aria-label="Danh sách proxy" hidden="">
+        <div id="table-head" class="row head" role="row"></div>
+        <div id="rows" role="rowgroup"></div>
+      </div>
+      <section id="no-match" class="empty" hidden="">
+        <h2><span data-i18n="empty.noMatch">Không có proxy nào khớp</span></h2>
+        <p><span data-i18n="empty.noMatchHint">Đổi bộ lọc ở thanh bên hoặc xoá từ khoá tìm kiếm.</span></p>
+        <button id="btn-clear-filter-2" class="btn"><span data-i18n="filter.clear">Bỏ lọc</span></button>
+      </section>
+      <section id="empty" class="empty" hidden="">
+        <img src="img/logo.png" alt="" width="64" height="64">
+        <h2><span data-i18n="empty.title">Chưa có proxy nào</span></h2>
+        <p><span data-i18n="empty.text">Thêm file cấu hình WireGuard (.conf) của nhà cung cấp VPN. Mỗi file thành một proxy SOCKS5 và HTTP riêng, chạy song song, không đổi mạng của cả máy. Kéo thả file vào cửa sổ này cũng được.</span></p>
+        <div class="empty-actions">
+          <button id="btn-warp-empty" class="btn primary big"><span data-icon="globe"></span><span data-i18n="warp.button">Tạo proxy Cloudflare WARP miễn phí</span></button>
+          <span class="muted"><span data-i18n="empty.or">hoặc</span></span>
+          <div class="row-buttons center">
+            <button id="btn-add-empty" class="btn"><span data-icon="plus"></span><span data-i18n="empty.addFile">Thêm file .conf của VPN bạn có</span></button>
+            <button id="btn-where" class="link" type="button"><span data-i18n="empty.where">Lấy file .conf ở đâu?</span></button>
+          </div>
+        </div>
+        <ol class="steps">
+          <li><span data-i18n="empty.step1">Tạo hoặc thêm proxy</span></li>
+          <li><span data-i18n="empty.step2">Bật công tắc ở dòng proxy</span></li>
+          <li><span data-i18n="empty.step3">Bấm ô SOCKS5 hoặc HTTP để sao chép địa chỉ, dán vào phần cài đặt proxy của công cụ bạn dùng</span></li>
+        </ol>
+      </section>
+    </main>
+
+    <aside id="log-panel" class="log-panel" hidden="" data-i18n-aria="log.title" aria-label="Nhật ký">
+      <header>
+        <span class="log-head"><strong id="log-title"><span data-i18n="log.title">Nhật ký</span></strong><span id="log-stats" class="muted"></span></span>
+        <span class="head-actions">
+          <button id="log-check" class="btn small"><span data-icon="refresh"></span><span data-i18n="common.checkNow">Kiểm tra ngay</span></button>
+          <button id="log-verbose" class="btn small" aria-pressed="false"><span data-i18n="log.verbose">Hiện dòng chi tiết</span></button>
+          <button id="log-copy" class="btn small"><span data-icon="copy"></span><span data-i18n="log.copy">Sao chép nhật ký</span></button>
+          <button id="log-close" class="btn small"><span data-i18n="common.close">Đóng</span></button>
+        </span>
+      </header>
+      <pre id="log-body" tabindex="0"></pre>
+    </aside>
+  </div>
+
+  <div id="menu" class="menu" role="menu" hidden=""></div>
+  <div id="drop-overlay" class="drop-overlay" hidden=""><div><span data-i18n="drop.text">Thả file .conf để thêm proxy</span></div></div>
+
+  <dialog id="dlg-import" aria-labelledby="import-heading">
+    <form>
+      <div class="dlg-head">
+        <h2 id="import-heading"><span data-i18n="add.title">Thêm proxy</span></h2>
+        <button type="button" id="import-help" class="btn small help" data-i18n-aria="aria.providers" aria-label="Xem các nhà cung cấp VPN được hỗ trợ">?</button>
+      </div>
+      <p class="muted"><span data-i18n="add.intro">Thêm một hoặc nhiều file cấu hình WireGuard cùng lúc. Mỗi file thành một proxy riêng, cổng được cấp tự động.</span></p>
+      <div id="import-drop" class="dropzone">
+        <button type="button" id="import-pick" class="btn" autofocus=""><span data-i18n="add.pick">Chọn file .conf hoặc .zip</span></button>
+        <span id="import-files" class="muted"><span data-i18n="add.dropHint">hoặc kéo thả nhiều file vào đây</span></span>
+        <input id="import-input" type="file" accept=".conf,.txt,.zip,text/plain,application/zip" multiple="" hidden="">
+      </div>
+      <ul id="import-list" class="file-list" hidden=""></ul>
+      <label class="field">
+        <span><span data-i18n="add.pasteLabel">Hoặc dán nội dung (dán liền nhiều cấu hình cũng được)</span></span>
+        <textarea id="import-text" rows="5" spellcheck="false" placeholder="[Interface]
+PrivateKey = ...
+Address = ...
+
+[Peer]
+PublicKey = ...
+Endpoint = ..."></textarea>
+      </label>
+      <label id="import-name-row" class="field" hidden="">
+        <span><span data-i18n="add.nameLabel">Tên cho nội dung dán</span></span>
+        <input id="import-name" type="text">
+        <small class="hint"><span data-i18n="add.nameHint">Ví dụ: Proton Nhật. Dán nhiều cấu hình thì được đánh số 1, 2, 3...</span></small>
+      </label>
+      <div class="group-head"><p class="eyebrow"><span data-i18n="add.shared">Áp cho mọi proxy thêm lần này (không bắt buộc)</span></p><button type="button" id="import-save-default" class="link small-link"><span data-i18n="login.saveDefault">Lưu đăng nhập làm mặc định</span></button></div>
+      <div class="grid3">
+        <label class="field"><span><span data-i18n="common.account">Nhóm</span></span><input id="import-account" type="text" autocomplete="off"></label>
+        <label class="field"><span><span data-i18n="common.username">Tên đăng nhập proxy</span></span><input id="import-user" type="text" autocomplete="off"></label>
+        <label class="field"><span><span data-i18n="common.password">Mật khẩu proxy</span></span><span class="secret"><input id="import-pass" type="password" autocomplete="new-password"><button type="button" class="btn small ghost reveal" data-reveal="import-pass"><span data-i18n="common.show">Hiện</span></button></span></label>
+      </div>
+      <label class="check"><input id="import-start" type="checkbox"><span><span data-i18n="add.startNow">Bật ngay sau khi thêm</span></span></label>
+      <p id="import-error" class="error" role="alert" hidden=""></p>
+      <footer>
+        <button type="button" class="btn" data-close=""><span data-i18n="common.cancel">Huỷ</span></button>
+        <button type="submit" id="import-ok" class="btn primary"><span data-i18n="add.ok">Thêm</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-providers" class="wide" aria-labelledby="providers-heading">
+    <form>
+      <h2 id="providers-heading"><span data-i18n="prov.title">Nhà cung cấp VPN dùng được</span></h2>
+      <p class="muted"><span data-i18n="prov.intro">Ứng dụng nhận file cấu hình WireGuard chuẩn (.conf). Tạo file ở trang của nhà cung cấp rồi thêm vào đây.</span></p>
+      <div id="provider-list" class="provider-list"></div>
+      <footer>
+        <button type="button" class="btn primary" data-close=""><span data-i18n="common.gotIt">Đã hiểu</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-edit" aria-labelledby="edit-heading">
+    <form>
+      <h2 id="edit-heading"><span data-i18n="edit.title">Sửa proxy</span></h2>
+      <label class="field"><span><span data-i18n="edit.name">Tên</span></span><input id="edit-name" type="text"></label>
+      <label class="field">
+        <span><span data-i18n="common.account">Nhóm</span></span>
+        <input id="edit-account" type="text">
+        <small class="hint"><span data-i18n="edit.accountHint">Proxy cùng nhóm được gom lại, tô cùng màu và đếm chung số kết nối. Thường đặt theo tài khoản VPN.</span></small>
+      </label>
+      <div class="grid2">
+        <label class="field"><span><span data-i18n="edit.socks">Cổng SOCKS5</span></span><input id="edit-socks" type="number" min="1024" max="65535"></label>
+        <div class="field">
+          <label class="check small label-row"><input id="edit-http-on" type="checkbox"><span><span data-i18n="edit.httpOn">Mở cổng HTTP</span></span></label>
+          <input id="edit-http" type="number" min="1024" max="65535" data-i18n-aria="aria.httpPort" aria-label="Cổng HTTP">
+        </div>
+      </div>
+      <div class="grid2">
+        <label class="field"><span><span data-i18n="common.username">Tên đăng nhập proxy</span></span><input id="edit-user" type="text" autocomplete="off"></label>
+        <label class="field"><span><span data-i18n="common.password">Mật khẩu proxy</span></span><span class="secret"><input id="edit-pass" type="password" autocomplete="new-password"><button type="button" class="btn small ghost reveal" data-reveal="edit-pass"><span data-i18n="common.show">Hiện</span></button></span></label>
+      </div>
+      <p class="muted"><span data-i18n="edit.authHint">Để trống tên đăng nhập và mật khẩu nếu proxy không cần xác thực.</span></p>
+      <details id="edit-advanced" class="advanced">
+        <summary><span data-i18n="edit.advanced">Nâng cao: chọn tên miền, nối 2 VPN</span></summary>
+        <label class="field">
+          <span><span data-i18n="edit.domains">Chỉ cho các tên miền này đi qua VPN</span></span>
+          <textarea id="edit-domains" rows="3" spellcheck="false" placeholder="example.com
+*.google.com"></textarea>
+          <small class="hint"><span data-i18n="edit.domainsHint">Mỗi dòng một tên miền, tên miền con đi theo. Để trống thì mọi thứ đi qua VPN.</span></small>
+        </label>
+        <label class="field">
+          <span><span data-i18n="edit.via">Đi xuyên qua proxy (nối 2 VPN)</span></span>
+          <select id="edit-via"></select>
+          <small class="hint"><span data-i18n="edit.viaHint">Máy chủ VPN của proxy này chỉ thấy IP của proxy trung gian. Proxy trung gian phải đang bật.</span></small>
+        </label>
+      </details>
+      <p id="edit-error" class="error" role="alert" hidden=""></p>
+      <footer>
+        <button type="button" class="btn" data-close=""><span data-i18n="common.cancel">Huỷ</span></button>
+        <button type="submit" id="edit-ok" class="btn primary"><span data-i18n="common.save">Lưu</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-replace" aria-labelledby="replace-heading">
+    <form>
+      <h2 id="replace-heading"><span data-i18n="replace.title">Thay cấu hình</span></h2>
+      <p id="replace-text" class="muted"></p>
+      <div class="dropzone">
+        <button type="button" id="replace-pick" class="btn"><span data-i18n="common.pickConf">Chọn file .conf</span></button>
+        <span id="replace-file" class="muted"><span data-i18n="replace.pasteHint">hoặc dán nội dung bên dưới</span></span>
+        <input id="replace-input" type="file" accept=".conf,.txt,text/plain" hidden="">
+      </div>
+      <textarea id="replace-body" rows="7" spellcheck="false" data-i18n-aria="aria.replaceBody" aria-label="Nội dung cấu hình mới"></textarea>
+      <p id="replace-error" class="error" role="alert" hidden=""></p>
+      <footer>
+        <button type="button" class="btn" data-close=""><span data-i18n="common.cancel">Huỷ</span></button>
+        <button type="submit" id="replace-ok" class="btn primary"><span data-i18n="replace.ok">Thay</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-account" aria-labelledby="account-heading">
+    <form>
+      <h2 id="account-heading"><span data-i18n="account.title">Chuyển vào nhóm</span></h2>
+      <p id="account-text" class="muted"></p>
+      <label class="field"><span><span data-i18n="common.account">Nhóm</span></span><input id="account-name" type="text" autocomplete="off"></label>
+      <small class="hint"><span data-i18n="account.hint">Để trống để bỏ khỏi nhóm. Gõ tên mới để tạo nhóm mới.</span></small>
+      <p id="account-error" class="error" role="alert" hidden=""></p>
+      <footer>
+        <button type="button" class="btn" data-close=""><span data-i18n="common.cancel">Huỷ</span></button>
+        <button type="submit" id="account-ok" class="btn primary"><span data-i18n="account.ok">Chuyển</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-group" aria-labelledby="group-heading">
+    <form>
+      <h2 id="group-heading"><span data-i18n="group.settings">Cài đặt nhóm</span></h2>
+      <label class="field"><span><span data-i18n="group.name">Tên nhóm</span></span><input id="group-name" type="text" autocomplete="off" required=""></label>
+      <div class="field"><span><span data-i18n="group.color">Màu</span></span><div id="group-colors" class="swatches" role="radiogroup" data-i18n-aria="group.color" aria-label="Màu"></div></div>
+      <label class="field narrow"><span><span data-i18n="group.limit">Số proxy chạy cùng lúc</span></span><input id="group-limit" type="number" min="0" max="999" data-i18n-ph="group.limitPh" placeholder="Theo cài đặt chung ({n})"></label>
+      <small class="hint"><span data-i18n="group.limitHint">Nhiều nhà cung cấp miễn phí chỉ cho vài kết nối cùng lúc (Proton miễn phí: 1). 0 là không giới hạn.</span></small>
+      <label class="check"><input id="group-rotate" type="checkbox"><span><span data-i18n="group.rotate">Tự xoay vòng: khi đã đủ số, bật proxy mới thì tự tắt proxy bật lâu nhất</span></span></label>
+      <p id="group-error" class="error" role="alert" hidden=""></p>
+      <footer>
+        <button type="button" class="btn" data-close=""><span data-i18n="common.cancel">Huỷ</span></button>
+        <button type="submit" id="group-ok" class="btn primary"><span data-i18n="common.save">Lưu</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-cred" aria-labelledby="cred-heading">
+    <form>
+      <h2 id="cred-heading"><span data-i18n="cred.title">Đặt tên đăng nhập và mật khẩu</span></h2>
+      <p id="cred-text" class="muted"></p>
+      <div class="grid2">
+        <label class="field"><span><span data-i18n="common.username">Tên đăng nhập proxy</span></span><input id="cred-user" type="text" autocomplete="off"></label>
+        <label class="field"><span><span data-i18n="common.password">Mật khẩu proxy</span></span><span class="secret"><input id="cred-pass" type="password" autocomplete="new-password"><button type="button" class="btn small ghost reveal" data-reveal="cred-pass"><span data-i18n="common.show">Hiện</span></button></span></label>
+      </div>
+      <p id="cred-error" class="error" role="alert" hidden=""></p>
+      <footer>
+        <button type="button" class="btn" data-close=""><span data-i18n="common.cancel">Huỷ</span></button>
+        <button type="submit" id="cred-ok" class="btn primary"><span data-i18n="common.save">Lưu</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-settings" class="medium" aria-labelledby="settings-heading">
+    <form>
+      <h2 id="settings-heading"><span data-i18n="settings.title">Cài đặt</span></h2>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" class="tab" data-tab="general"><span data-i18n="settings.tabGeneral">Chung</span></button>
+        <button type="button" role="tab" class="tab" data-tab="network"><span data-i18n="settings.tabNetwork">Proxy và mạng</span></button>
+        <button type="button" role="tab" class="tab" data-tab="api"><span data-i18n="settings.tabApi">API</span></button>
+        <button type="button" role="tab" class="tab" data-tab="backup"><span data-i18n="settings.tabBackup">Sao lưu</span></button>
+      </div>
+      <section class="tab-panel" role="tabpanel" data-panel="general">
+        <div class="grid2">
+          <label class="field"><span><span data-i18n="settings.language">Ngôn ngữ</span></span><select id="set-lang"></select></label>
+          <label class="field"><span><span data-i18n="settings.theme">Giao diện</span></span><select id="set-theme">
+            <option value="" data-i18n="theme.system">Theo Windows</option>
+            <option value="dark" data-i18n="theme.dark">Tối</option>
+            <option value="light" data-i18n="theme.light">Sáng</option>
+          </select></label>
+        </div>
+        <label class="check"><input id="set-login" type="checkbox"><span><span data-i18n="settings.login">Khởi động cùng Windows (chạy ngầm ở khay)</span></span></label>
+        <label class="check"><input id="set-tray" type="checkbox"><span><span data-i18n="settings.tray">Bấm đóng cửa sổ thì thu xuống khay hệ thống</span></span></label>
+        <label class="check"><input id="set-restore" type="checkbox"><span><span data-i18n="settings.restore">Mở ứng dụng thì bật lại các proxy đang chạy lần trước</span></span></label>
+        <label class="check"><input id="set-restart" type="checkbox"><span><span data-i18n="settings.restart">Tự khởi động lại proxy bị mất kết nối</span></span></label>
+      </section>
+      <section class="tab-panel" role="tabpanel" data-panel="network" hidden="">
+        <label class="check"><input id="set-lan" type="checkbox"><span><span data-i18n="settings.lan">Cho máy khác trong mạng LAN dùng proxy</span></span></label>
+        <p id="set-lan-warn" class="warn-note indent" hidden=""></p>
+        <div class="grid2">
+          <label class="field"><span><span data-i18n="settings.firstPort">Cổng bắt đầu</span></span><input id="set-port" type="number" min="1024" max="65535"></label>
+          <label class="field"><span><span data-i18n="settings.limit">Giới hạn mỗi nhóm</span></span><input id="set-limit" type="number" min="0" max="999"></label>
+        </div>
+        <p class="muted"><span data-i18n="settings.limitHint">Số proxy mỗi nhóm được chạy cùng lúc, theo gói VPN (Proton miễn phí: 1). 0 là không giới hạn.</span></p>
+        <p class="eyebrow"><span data-i18n="login.title">Đăng nhập proxy mặc định</span></p>
+        <div class="grid2">
+          <label class="field"><span><span data-i18n="common.username">Tên đăng nhập proxy</span></span><input id="set-def-user" type="text" autocomplete="off"></label>
+          <label class="field"><span><span data-i18n="common.password">Mật khẩu proxy</span></span><span class="secret"><input id="set-def-pass" type="password" autocomplete="new-password"><button type="button" class="btn small ghost reveal" data-reveal="set-def-pass"><span data-i18n="common.show">Hiện</span></button></span></label>
+        </div>
+        <p class="muted"><span data-i18n="login.hint">Tự điền khi thêm proxy, tạo proxy WARP và đặt mật khẩu hàng loạt. Để trống cả hai là không dùng.</span></p>
+        <div id="set-limits-box" hidden="">
+          <p class="eyebrow"><span data-i18n="settings.limitsTitle">Giới hạn riêng từng nhóm (để trống là dùng số chung)</span></p>
+          <div id="set-limits" class="limit-list"></div>
+        </div>
+      </section>
+      <section class="tab-panel" role="tabpanel" data-panel="api" hidden="">
+        <label class="check"><input id="set-api" type="checkbox"><span><span data-i18n="api.enable">Bật API cục bộ (chỉ máy này truy cập được)</span></span></label>
+        <div id="set-api-box" class="api-box">
+          <label class="field port-field"><span><span data-i18n="api.port">Cổng API</span></span><input id="set-api-port" type="number" min="1024" max="65535"></label>
+          <div class="field">
+            <span><span data-i18n="api.token">Mã truy cập</span></span>
+            <span class="token-row"><span class="token-field"><input id="set-api-token" type="text" readonly="" class="mono"><button type="button" id="api-reveal" class="eye-btn" aria-pressed="false" data-i18n-aria="common.show" aria-label="Hiện"><span data-icon="eye"></span></button></span><button type="button" id="api-copy" class="btn small"><span data-icon="copy"></span><span data-i18n="common.copy">Sao chép</span></button><button type="button" id="api-new" class="btn small"><span data-icon="refresh"></span><span data-i18n="api.newToken">Mã mới</span></button></span>
+          </div>
+          <p id="set-api-warn" class="warn-note" hidden=""></p>
+          <p class="eyebrow"><span data-i18n="api.example">Ví dụ</span></p>
+          <div class="example-box">
+            <pre id="set-api-example" class="api-example"></pre>
+            <span class="corner-actions">
+              <button type="button" id="api-example-reveal" class="eye-btn" aria-pressed="false" data-i18n-aria="common.show" aria-label="Hiện"><span data-icon="eye"></span></button>
+              <button type="button" id="api-example-copy" class="eye-btn" data-i18n-aria="common.copy" aria-label="Sao chép"><span data-icon="copy"></span></button>
+            </span>
+          </div>
+        </div>
+      </section>
+      <section class="tab-panel" role="tabpanel" data-panel="backup" hidden="">
+        <p class="muted"><span data-i18n="backup.hint">Lưu mọi proxy vào một file có mật khẩu để chuyển sang máy khác hoặc phòng khi cài lại Windows.</span></p>
+        <div class="row-buttons">
+          <button type="button" id="btn-backup" class="btn"><span data-icon="download"></span><span data-i18n="backup.export">Sao lưu ra file</span></button>
+          <button type="button" id="btn-restore" class="btn"><span data-icon="file"></span><span data-i18n="backup.import">Khôi phục từ file</span></button>
+        </div>
+      </section>
+      <p id="set-error" class="error" role="alert" hidden=""></p>
+      <footer class="split-footer">
+        <button type="button" id="btn-about" class="link"><span data-i18n="about.title">Giới thiệu</span></button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" data-close=""><span data-i18n="common.cancel">Huỷ</span></button>
+        <button type="submit" id="set-ok" class="btn primary"><span data-i18n="common.save">Lưu</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-confirm" aria-labelledby="confirm-title">
+    <form>
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text" class="pre"></p>
+      <footer>
+        <button type="button" class="btn" data-close=""><span data-i18n="common.cancel">Huỷ</span></button>
+        <button type="submit" id="confirm-ok" class="btn danger"><span data-i18n="common.delete">Xoá</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-backup" aria-labelledby="backup-heading">
+    <form>
+      <h2 id="backup-heading"></h2>
+      <p id="backup-text" class="muted"></p>
+      <label class="field"><span><span data-i18n="backup.password">Mật khẩu file sao lưu</span></span><span class="secret"><input id="backup-pass" type="password" autocomplete="new-password"><button type="button" class="btn small ghost reveal" data-reveal="backup-pass"><span data-i18n="common.show">Hiện</span></button></span></label>
+      <label id="backup-confirm-row" class="field"><span><span data-i18n="backup.confirm">Nhập lại mật khẩu</span></span><input id="backup-confirm" type="password" autocomplete="new-password"></label>
+      <p id="backup-error" class="error" role="alert" hidden=""></p>
+      <footer>
+        <button type="button" class="btn" data-close=""><span data-i18n="common.cancel">Huỷ</span></button>
+        <button type="submit" id="backup-ok" class="btn primary"></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-warp" aria-labelledby="warp-heading">
+    <form>
+      <h2 id="warp-heading"><span data-i18n="warp.title">Tạo proxy Cloudflare WARP</span></h2>
+      <p class="muted"><span data-i18n="warp.text">Mỗi proxy là một thiết bị WARP mới đăng ký với Cloudflare. Miễn phí, không cần tài khoản. IP đi ra nằm ở quốc gia của bạn, và các proxy WARP thường dùng chung một IP đi ra: tạo nhiều proxy để có nhiều cổng, không phải nhiều IP.</span></p>
+      <label class="field port-field"><span><span data-i18n="warp.count">Số proxy cần tạo (1 đến 10)</span></span><input id="warp-count" type="number" min="1" max="10" value="1"></label>
+      <label class="check"><input id="warp-tos" type="checkbox"><span><span data-i18n="warp.tos">Tôi đồng ý với điều khoản dịch vụ của Cloudflare</span></span></label>
+      <button type="button" id="warp-tos-link" class="link under-check"><span data-i18n="warp.tosLink">Đọc điều khoản dịch vụ</span></button>
+      <p class="muted"><span data-i18n="warp.notAffiliated">Ứng dụng này không liên kết với Cloudflare.</span></p>
+      <label class="check"><input id="warp-start" type="checkbox"><span><span data-i18n="add.startNow">Bật ngay sau khi thêm</span></span></label>
+      <p id="warp-error" class="error" role="alert" hidden=""></p>
+      <footer>
+        <button type="button" class="btn" data-close=""><span data-i18n="common.cancel">Huỷ</span></button>
+        <button type="submit" id="warp-ok" class="btn primary"><span data-i18n="warp.ok">Tạo</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-about" aria-labelledby="about-heading">
+    <form>
+      <div class="about-head">
+        <img src="img/logo.png" alt="" width="48" height="48">
+        <div>
+          <h2 id="about-heading">VPN Proxy Manager</h2>
+          <p id="about-version" class="muted"></p>
+        </div>
+      </div>
+      <p><span data-i18n="about.text">Ứng dụng miễn phí biến cấu hình WireGuard thành proxy SOCKS5 và HTTP trên máy của bạn.</span></p>
+      <p class="muted"><span data-i18n="about.author">Tác giả</span> <b>duckmartians</b></p>
+      <div id="about-links" class="row-buttons"></div>
+      <p class="eyebrow"><span data-i18n="about.licenses">Phần mềm mã nguồn mở đi kèm</span></p>
+      <ul id="about-licenses" class="license-list"></ul>
+      <footer>
+        <button type="button" class="btn primary" data-close=""><span data-i18n="common.close">Đóng</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-close" aria-labelledby="close-heading">
+    <form>
+      <h2 id="close-heading"><span data-i18n="close.title">Đóng cửa sổ</span></h2>
+      <p id="close-text"></p>
+      <p class="muted"><span data-i18n="close.note">Lần sau bấm đóng sẽ thu xuống khay luôn, không hỏi lại. Đổi ở Cài đặt nếu muốn đóng hẳn.</span></p>
+      <footer>
+        <button type="button" id="close-quit" class="btn"><span data-i18n="close.quit">Thoát hẳn</span></button>
+        <button type="submit" id="close-tray" class="btn primary"><span data-i18n="close.tray">Thu xuống khay</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden=""></div>
+  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/storage.js"></script>
+
+
+</body></html>

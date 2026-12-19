@@ -1,0 +1,254 @@
+/* Bảng màu Aurora (lấy từ thư viện fluent-blue) và các nút, ô nhập dùng chung. */
+/* Giao diện tối (mặc định). Giao diện sáng ghi đè ở [data-theme="light"] bên dưới. */
+:root {
+  --bg: #0b0e1a;
+  --backdrop: #141a2e;
+  --surface: #141a2b;
+  --surface-2: #182036;
+  --surface-3: #212a44;
+  --elevated: #1a2135;
+  --control: #1a2136;
+  --control-hover: #222b45;
+  --line: #2c3552;
+  --line-subtle: #222a42;
+  --line-strong: #3d4870;
+  --text: #eef1fa;
+  --text-2: #c5cbdd;
+  --muted: #8f97b2;
+  --faint: #6f7893;
+  --accent: #4f7cff;
+  --accent-text: #93b0ff;
+  --accent-subtle: #1d2a52;
+  --accent-border: #34508f;
+  --grad: linear-gradient(135deg, #5b6cff, #3b8cf6);
+  --ok: #4ade80;
+  --ok-bg: #12301f;
+  --ok-line: #1f5a37;
+  --warn: #fbbf24;
+  --warn-bg: #33270f;
+  --warn-line: #5f4615;
+  --err: #ff8a8e;
+  --err-bg: #351d27;
+  --err-line: #5c2a35;
+  --err-solid: #d63a3d;
+  --info: #7dd3fc;
+  --info-bg: #102a3d;
+  --info-line: #1d4a6b;
+  --violet: #a78bfa;
+  --violet-bg: #251d48;
+  --violet-line: #3e3175;
+  /* Lớp phủ, bóng và trạng thái rê chuột */
+  --hover: rgb(255 255 255 / 0.06);
+  --hover-strong: rgb(255 255 255 / 0.09);
+  --row-hover: rgb(79 124 255 / 0.06);
+  --row-selected: rgb(79 124 255 / 0.13);
+  --row-selected-hover: rgb(79 124 255 / 0.18);
+  --row-live: rgb(74 222 128 / 0.06);
+  --flash: rgb(79 124 255 / 0.30);
+  --glass: rgb(17 22 38 / 0.78);
+  --scrim: rgb(4 6 12 / 0.78);
+  --overlay: rgb(11 14 26 / 0.85);
+  --shadow-pop: 0 14px 40px rgb(0 0 0 / 0.5);
+  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 8px 24px rgb(0 0 0 / 0.22);
+  --shadow-btn: 0 4px 16px rgb(79 108 255 / 0.35);
+  --scroll: rgb(140 150 180 / 0.35);
+  --shadow-head: 0 6px 12px -10px rgb(0 0 0 / 0.45);
+  --switch-track: var(--control);
+  --switch-knob: var(--muted);
+  --dot-ring: 0 0 0 0 transparent;
+  --scroll-hover: rgb(140 150 180 / 0.65);
+  --glow-1: rgb(124 92 255 / 0.20);
+  --glow-2: rgb(56 140 255 / 0.14);
+  --glow-3: rgb(124 92 255 / 0.12);
+  --mono: "Cascadia Mono", Consolas, monospace;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #f3f5fb;
+  --backdrop: #eef2fb;
+  --surface: #ffffff;
+  --surface-2: #f6f8fc;
+  --surface-3: #eceff6;
+  --elevated: #ffffff;
+  --control: #ffffff;
+  --control-hover: #f3f5fa;
+  --line: #dde2ec;
+  --line-subtle: #e8ebf2;
+  --line-strong: #c5ccda;
+  --text: #121826;
+  --text-2: #374151;
+  --muted: #6b7385;
+  --faint: #79819a;
+  --accent: #2f6bff;
+  --accent-text: #2459d6;
+  --accent-subtle: #e9f0ff;
+  --accent-border: #b9cdfb;
+  --grad: linear-gradient(135deg, #3a74ff, #2563eb);
+  --ok: #15803d;
+  --ok-bg: #e7f7ed;
+  --ok-line: #b7e5c7;
+  --warn: #a35a00;
+  --warn-bg: #fff4e3;
+  --warn-line: #f6d7a6;
+  --err: #d92d2d;
+  --err-bg: #fdecec;
+  --err-line: #f5c2c2;
+  --err-solid: #d92d2d;
+  --info: #0277b8;
+  --info-bg: #e6f3fb;
+  --info-line: #b7dcf0;
+  --violet: #7c3aed;
+  --violet-bg: #f1ebff;
+  --violet-line: #d9c8fb;
+  --hover: rgb(15 23 42 / 0.05);
+  --hover-strong: rgb(15 23 42 / 0.08);
+  --row-hover: rgb(47 107 255 / 0.04);
+  --row-selected: rgb(47 107 255 / 0.09);
+  --row-selected-hover: rgb(47 107 255 / 0.13);
+  --row-live: rgb(22 163 74 / 0.06);
+  --flash: rgb(47 107 255 / 0.22);
+  --glass: rgb(255 255 255 / 0.82);
+  --scrim: rgb(15 23 42 / 0.35);
+  --overlay: rgb(243 245 251 / 0.9);
+  --shadow-pop: 0 14px 40px rgb(15 23 42 / 0.16);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 6px 20px rgb(15 23 42 / 0.05);
+  --shadow-btn: 0 4px 14px rgb(47 107 255 / 0.28);
+  --scroll: rgb(100 110 130 / 0.3);
+  --shadow-head: 0 4px 10px -8px rgb(15 23 42 / 0.18);
+  --switch-track: var(--surface-3);
+  --switch-knob: #ffffff;
+  --dot-ring: 0 0 0 1px rgb(15 23 42 / 0.18);
+  --scroll-hover: rgb(100 110 130 / 0.55);
+  --glow-1: rgb(124 92 255 / 0.07);
+  --glow-2: rgb(56 140 255 / 0.08);
+  --glow-3: rgb(124 92 255 / 0.05);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+/* Chấm màu nhóm dùng chung (thanh bên, tiêu đề nhóm, danh sách gợi ý, cài đặt). Viền mảnh ở giao diện sáng
+   để màu nhạt vẫn thấy trên nền trắng. */
+.group-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--group, var(--muted)); box-shadow: var(--dot-ring); }
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  background:
+    radial-gradient(900px 420px at 88% -12%, var(--glow-1), transparent 70%),
+    radial-gradient(700px 380px at 30% -18%, var(--glow-2), transparent 70%),
+    radial-gradient(520px 420px at -8% 92%, var(--glow-3), transparent 70%),
+    linear-gradient(var(--backdrop), var(--bg) 320px);
+  color: var(--text);
+  font: 13px/20px var(--sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+h1 { margin: 0; font-size: 22px; line-height: 30px; font-weight: 650; letter-spacing: -0.25px; }
+h2 { margin: 0 0 6px; font-size: 18px; line-height: 26px; font-weight: 600; }
+p { margin: 0; }
+.muted { color: var(--muted); font-size: 12px; line-height: 18px; }
+.mono { font-family: var(--mono); font-size: 12px; user-select: text; }
+.selectable, .pre { user-select: text; }
+.pre { white-space: pre-line; }
+
+/* Nhãn nhỏ viết hoa dùng cho tiêu đề nhóm ở thanh bên, hộp thoại và đầu bảng. */
+.eyebrow { color: var(--accent-text); font-size: 11px; font-weight: 600; letter-spacing: 0.4px; text-transform: uppercase; }
+
+.icon { width: 16px; height: 16px; flex: none; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 90ms, border-color 90ms;
+}
+.btn:hover:not(:disabled) { background: var(--control-hover); border-color: var(--line-strong); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn.primary { border: 0; background: var(--grad); color: #fff; font-weight: 600; box-shadow: var(--shadow-btn); }
+/* Phải mạnh hơn .btn:hover:not(:disabled) ở trên, không thì rê chuột là mất nền xanh (chữ trắng trên nền trắng). */
+.btn.primary:hover:not(:disabled) { background: var(--grad); border-color: transparent; filter: brightness(1.1); }
+.btn.danger { border-color: var(--err-solid); background: var(--err-solid); color: #fff; font-weight: 600; }
+.btn.danger:hover:not(:disabled) { background: var(--err-solid); border-color: var(--err-solid); filter: brightness(0.92); }
+.btn.danger-outline { border-color: var(--err-line); color: var(--err); }
+.btn.danger-outline:hover:not(:disabled) { background: var(--err-bg); border-color: var(--err); }
+.btn.small { height: 28px; padding: 0 10px; font-size: 12px; border-radius: var(--r-sm); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+.btn.ghost:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+
+/* Nút dạng chữ, dùng cho việc phụ như "Bỏ lọc". */
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  cursor: pointer;
+}
+.link:hover { text-decoration: underline; }
+.btn.icon-only { width: 30px; height: 30px; padding: 0; }
+.btn.wide { width: 100%; justify-content: flex-start; }
+
+select, input[type="text"], input[type="number"], input[type="password"], textarea {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+}
+input:disabled { opacity: 0.5; }
+input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+textarea { height: auto; padding: 8px 10px; font-family: var(--mono); font-size: 12px; line-height: 18px; resize: vertical; }
+::placeholder { color: var(--faint); }
+select:focus, input:focus, textarea:focus, pre:focus-visible, .btn:focus-visible, .switch:focus-visible, .chip:focus-visible,
+.link:focus-visible, .nav-item:focus-visible, .sort:focus-visible, .social-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scroll); border: 2px solid transparent; border-radius: 6px; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-hover); }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  max-width: 80vw;
+  padding: 10px 16px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--r-lg);
+  background: var(--elevated);
+  color: var(--text);
+  white-space: pre-line;
+  box-shadow: var(--shadow-pop);
+  z-index: 50;
+  user-select: text;
+  cursor: default;
+}
+.toast.error { border-color: var(--err-line); background: var(--err-bg); color: var(--err); }

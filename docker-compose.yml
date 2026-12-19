@@ -1,0 +1,35 @@
+services:
+  vpn-proxy-manager:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vpn-proxy-manager
+    restart: unless-stopped
+    environment:
+      - PORT=3000
+      - DATA_DIR=/data
+      - PUBLIC_HOST=${PUBLIC_HOST:-}
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - API_TOKEN=${API_TOKEN:-}
+      - FIRST_PORT=${FIRST_PORT:-21080}
+      - LISTEN_LAN=${LISTEN_LAN:-true}
+      - PERSIST_LOGS=${PERSIST_LOGS:-true}
+      - MAX_LOG_BYTES=${MAX_LOG_BYTES:-262144}
+      - MAX_CONCURRENT_CHECKS=${MAX_CONCURRENT_CHECKS:-3}
+    ports:
+      - "${PORT:-3000}:3000"
+      # Expose proxy ports (expand range if you run more than 20 proxies)
+      - "21080-21120:21080-21120"
+    volumes:
+      - vpm-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  vpm-data:
+    driver: local
