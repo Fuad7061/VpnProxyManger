@@ -168,16 +168,18 @@ class WireproxyRunner {
     if (profile.kind === 'relay' && profile.upstream_host && profile.upstream_port) {
       const bindHost = this.store.settings.listen_lan ? '0.0.0.0' : '127.0.0.1';
       const rt = this.getRuntime(id);
-      if (await checkPortInUse(bindHost, profile.socks_port)) {
+      const isHttpRelay = profile.upstream_protocol === 'http';
+      const listenPort = isHttpRelay ? (profile.http_port || profile.socks_port) : (profile.socks_port || profile.http_port);
+      if (await checkPortInUse(bindHost, listenPort)) {
         rt.status = 'error';
-        rt.message = `Port ${profile.socks_port} is already in use`;
+        rt.message = `Port ${listenPort} is already in use`;
         this.onChange();
         throw new Error(rt.message);
       }
       await this.relays.start({
         id,
         bindHost,
-        port: profile.socks_port,
+        port: listenPort,
         upstreamHost: profile.upstream_host,
         upstreamPort: profile.upstream_port,
         upstreamProtocol: profile.upstream_protocol || 'socks5',
@@ -186,7 +188,7 @@ class WireproxyRunner {
       this.store.scheduleSave();
       rt.status = 'starting';
       rt.message = '';
-      this.appendLog(id, `--- Relay started -> ${profile.upstream_protocol || 'socks5'}://${profile.upstream_host}:${profile.upstream_port} (${profile.target_country || '?'}) ---`);
+      this.appendLog(id, `--- Relay started (:${listenPort}) -> ${profile.upstream_protocol || 'socks5'}://${profile.upstream_host}:${profile.upstream_port} (${profile.target_country || '?'}) ---`);
       this.onChange();
       return;
     }

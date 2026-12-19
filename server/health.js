@@ -6,8 +6,9 @@ const { ENV } = require('./config');
 function buildCurlProxyUrl(profile, password) {
   const host = '127.0.0.1';
   if (profile.kind === 'relay') {
-    const proto = profile.upstream_protocol === 'http' ? 'http' : 'socks5h';
-    return `${proto}://${host}:${profile.socks_port}`;
+    const isHttp = profile.upstream_protocol === 'http';
+    const port = isHttp ? (profile.http_port || profile.socks_port) : (profile.socks_port || profile.http_port);
+    return `${isHttp ? 'http' : 'socks5h'}://${host}:${port}`;
   }
   const auth = profile.username && password
     ? `${encodeURIComponent(profile.username)}:${encodeURIComponent(password)}@`

@@ -105,6 +105,30 @@ function createModal() {
           </div>
           <span style="opacity:0.6;font-size:11px">Connect mode</span>
         </div>
+
+        <div class="sp-mode-bar" style="background:rgba(46,204,113,0.07);border-color:rgba(46,204,113,0.28)">
+          <span style="font-size:12px"><strong>⚡ Auto-find verified proxy:</strong></span>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <select id="sp-find-country" class="cb-select" style="padding:4px 8px;font-size:12px">
+              <option value="US">🇺🇸 US</option>
+              <option value="GB">🇬🇧 GB</option>
+              <option value="DE">🇩🇪 DE</option>
+              <option value="CA">🇨🇦 CA</option>
+              <option value="NL">🇳🇱 NL</option>
+              <option value="FR">🇫🇷 FR</option>
+              <option value="JP">🇯🇵 JP</option>
+              <option value="KR">🇰🇷 KR</option>
+              <option value="SG">🇸🇬 SG</option>
+              <option value="IN">🇮🇳 IN</option>
+              <option value="BR">🇧🇷 BR</option>
+              <option value="VN">🇻🇳 VN</option>
+              <option value="ID">🇮🇩 ID</option>
+              <option value="PL">🇵🇱 PL</option>
+              <option value="">🌐 Any</option>
+            </select>
+            <button type="button" id="sp-find-btn" class="sp-btn ovpn">Find &amp; Connect</button>
+          </div>
+        </div>
       </div>
 
       <div class="sp-list" id="sp-list">
@@ -143,6 +167,28 @@ function createModal() {
   dlg.querySelector('#sp-add-warp').addEventListener('click', () => {
     dlg.close();
     document.querySelector('#btn-warp')?.click() || document.querySelector('#empty-warp')?.click();
+  });
+
+  dlg.querySelector('#sp-find-btn').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const country = dlg.querySelector('#sp-find-country').value;
+    const mode = dlg.querySelector('input[name="sp-mode"]:checked')?.value || 'fallback';
+    const isStatic = mode === 'static';
+    btn.disabled = true;
+    btn.textContent = 'Testing...';
+    try {
+      const res = await fetchJson('/api/catalog/find-working', {
+        method: 'POST',
+        body: JSON.stringify({ country, pinned: isStatic, auto_fallback: !isStatic }),
+      });
+      toast(`Verified & connected! ${res.protocol.toUpperCase()} :${res.port} (${res.exit_ip}, ${res.latency_ms}ms)`);
+      loadCatalog(false);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Find & Connect';
+    }
   });
 
   document.body.appendChild(dlg);
@@ -196,6 +242,8 @@ function renderServers(data) {
     if (s.latency_ms) details.push(`${s.latency_ms} ms`);
     if (s.uptime > 0) details.push(`${s.uptime}% up`);
     if (s.source === 'vpnbook' && s.auth_pass) details.push(`login: ${s.auth_user}/${s.auth_pass}`);
+    if (s.verified) details.push(`✅ ${s.vps_latency_ms}ms here`);
+    else if (s.failed_here) details.push('✕ unreachable here');
 
     const actionHtml = s.connectable
       ? `<button type="button" class="sp-btn" data-connect="${s.id}">Connect</button>`
@@ -247,7 +295,8 @@ function renderServers(data) {
           method: 'POST',
           body: JSON.stringify({ id, pinned: isStatic, auto_fallback: !isStatic }),
         });
-        toast(`Connected on SOCKS5 port ${res.socks_port} (${isStatic ? 'Static/Pinned' : 'Auto-Fallback'})`);
+        const extra = res.switched_from ? ' (auto-switched to working server)' : '';
+        toast(`Connected ${res.protocol.toUpperCase()} :${res.port} · ${res.exit_ip} (${res.latency_ms}ms)${extra}`);
         btn.textContent = '✓ On';
       } catch (e) {
         toast(e.message, 'error');
@@ -305,8 +354,34 @@ function mountTriggerButton() {
   addBtn.parentElement.insertBefore(btn, addBtn);
 }
 
+function enhanceWarpDialog() {
+  const warpDlg = document.querySelector('#dlg-warp');
+  if (!warpDlg || document.getElementById('vpm-warp-country-tip')) return;
+  const target = warpDlg.querySelector('form') || warpDlg;
+  const tip = document.createElement('div');
+  tip.id = 'vpm-warp-country-tip';
+  tip.style.cssText = 'margin:10px 0 12px;padding:10px 12px;border-radius:10px;border:1px solid rgba(245,185,66,0.35);background:rgba(245,185,66,0.08);font-size:12px;line-height:1.45;';
+  tip.innerHTML = `
+    <div style="font-weight:600;color:#f5b942;margin-bottom:4px">ℹ️ Why does WARP show your VPS country?</div>
+    <div style="opacity:0.85">Cloudflare WARP uses Anycast routing, so it always exits in the nearest datacenter to your VPS (e.g., Finland). Need a specific country IP like US, UK, JP, or DE?</div>
+    <button type="button" id="vpm-warp-open-picker" class="btn sp-trigger-btn" style="margin-top:8px;font-size:12px;padding:5px 10px">🌍 Pick a verified country server →</button>
+  `;
+  const footer = target.querySelector('footer');
+  if (footer) target.insertBefore(tip, footer);
+  else target.appendChild(tip);
+
+  tip.querySelector('#vpm-warp-open-picker').addEventListener('click', () => {
+    warpDlg.close();
+    openServerPicker();
+  });
+}
+
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', mountTriggerButton);
+  document.addEventListener('DOMContentLoaded', () => {
+    mountTriggerButton();
+    enhanceWarpDialog();
+  });
 } else {
   mountTriggerButton();
+  enhanceWarpDialog();
 }

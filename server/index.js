@@ -532,18 +532,28 @@ async function main() {
           return sendJson(res, 200, { ok: true, favorites: favs });
         }
 
-        if (pathname === '/api/catalog/connect' && req.method === 'POST') {
+        if (pathname === '/api/catalog/verify' && req.method === 'POST') {
           const body = await readJsonBody(req);
           await catalog.ensureFresh(false);
-          const srv = catalog.getById(String(body.id || ''));
-          if (!srv) return sendJson(res, 404, { ok: false, error: 'Server not found in catalog' });
-          if (!srv.connectable) {
-            return sendJson(res, 400, { ok: false, error: 'This is a VPN Gate OpenVPN server. Download its .ovpn file to use with OpenVPN.' });
-          }
+          const result = await catalog.verifyServer(String(body.id || ''), 5);
+          return sendJson(res, 200, { ok: true, ...result });
+        }
 
-          const { socksPort } = store.allocatePortPair();
+        if (pathname === '/api/catalog/find-working' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const country = String(body.country || '').trim().toUpperCase();
           const pinned = Boolean(body.pinned);
           const autoFallback = pinned ? false : (body.auto_fallback !== false);
+          const found = await catalog.findWorkingForCountry(country, { maxTries: 16, batchSize: 4 });
+          if (!found) {
+            return sendJson(res, 404, {
+              ok: false,
+              error: `No working free proxy found for ${country || 'any country'} from your VPS right now. Try Refresh or another country.`,
+            });
+          }
+          const { srv, probe } = found;
+          const isHttp = srv.protocol === 'http';
+          const { socksPort } = store.allocatePortPair();
           const id = crypto.randomBytes(6).toString('hex');
           const profile = {
             id,
@@ -552,14 +562,97 @@ async function main() {
             server: `${srv.source_label} · ${srv.host}:${srv.port}`,
             endpoint: `${srv.host}:${srv.port}`,
             key_id: '',
-            socks_port: socksPort,
-            http_port: 0,
+            socks_port: isHttp ? 0 : socksPort,
+            http_port: isHttp ? socksPort : 0,
             username: '',
             password_enc: '',
             enabled: true,
             tunnel_domains: [],
             via: '',
-            last: {},
+            last: { ip: probe.exit_ip, country: probe.country, latency_ms: probe.latency_ms, at: Math.floor(Date.now() / 1000) },
+            is_warp: false,
+            kind: 'relay',
+            provider: srv.source_label,
+            target_country: srv.country,
+            auto_fallback: autoFallback,
+            pinned,
+            upstream_protocol: srv.protocol,
+            upstream_host: srv.host,
+            upstream_port: srv.port,
+          };
+          store.profiles.push(profile);
+          store.saveNow();
+          await runner.start(id);
+          const rt = runner.getRuntime(id);
+          rt.status = 'running';
+          rt.exit_ip = probe.exit_ip;
+          rt.country = probe.country;
+          rt.latency_ms = probe.latency_ms;
+          rt.last_check = Math.floor(Date.now() / 1000);
+          broadcastChange();
+          return sendJson(res, 200, {
+            ok: true,
+            id,
+            protocol: srv.protocol,
+            port: socksPort,
+            socks_port: profile.socks_port,
+            http_port: profile.http_port,
+            exit_ip: probe.exit_ip,
+            latency_ms: probe.latency_ms,
+            profile: ipc.serializeProfile(profile),
+          });
+        }
+
+        if (pathname === '/api/catalog/connect' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          await catalog.ensureFresh(false);
+          let srv = catalog.getById(String(body.id || ''));
+          if (!srv) return sendJson(res, 404, { ok: false, error: 'Server not found in catalog' });
+          if (!srv.connectable) {
+            return sendJson(res, 400, { ok: false, error: 'OpenVPN servers (.ovpn) require OpenVPN / TUN. Download the .ovpn file or use a SOCKS5/HTTP server.' });
+          }
+
+          const pinned = Boolean(body.pinned);
+          const autoFallback = pinned ? false : (body.auto_fallback !== false);
+
+          // Pre-flight verify straight from the VPS so we never create a dead "Connection lost" row
+          let probe = await catalog.verifyServer(srv.id, 5);
+          let switchedFrom = null;
+          if (!probe.ok) {
+            if (autoFallback && srv.country) {
+              const alt = await catalog.findWorkingForCountry(srv.country, { maxTries: 12, batchSize: 4, preferredProtocol: srv.protocol });
+              if (alt) {
+                switchedFrom = `${srv.host}:${srv.port}`;
+                srv = alt.srv;
+                probe = alt.probe;
+              }
+            }
+          }
+          if (!probe.ok) {
+            return sendJson(res, 502, {
+              ok: false,
+              error: `${srv.host}:${srv.port} is unreachable from your VPS. Try "Auto-fallback" mode or click "Find working" for ${srv.country}.`,
+            });
+          }
+
+          const isHttp = srv.protocol === 'http';
+          const { socksPort } = store.allocatePortPair();
+          const id = crypto.randomBytes(6).toString('hex');
+          const profile = {
+            id,
+            name: String(body.name || `${srv.country_name} (${srv.source_label})`).trim(),
+            account: `Free · ${srv.country}`,
+            server: `${srv.source_label} · ${srv.host}:${srv.port}`,
+            endpoint: `${srv.host}:${srv.port}`,
+            key_id: '',
+            socks_port: isHttp ? 0 : socksPort,
+            http_port: isHttp ? socksPort : 0,
+            username: '',
+            password_enc: '',
+            enabled: true,
+            tunnel_domains: [],
+            via: '',
+            last: { ip: probe.exit_ip, country: probe.country, latency_ms: probe.latency_ms, at: Math.floor(Date.now() / 1000) },
             is_warp: false,
             kind: 'relay',
             provider: srv.source_label,
@@ -575,12 +668,31 @@ async function main() {
           store.saveNow();
           try {
             await runner.start(id);
-            setTimeout(() => health.enqueue(id), 800).unref();
+            const rt = runner.getRuntime(id);
+            rt.status = 'running';
+            rt.exit_ip = probe.exit_ip;
+            rt.country = probe.country;
+            rt.latency_ms = probe.latency_ms;
+            rt.last_check = Math.floor(Date.now() / 1000);
+            if (switchedFrom) {
+              runner.appendLog(id, `Pre-flight: ${switchedFrom} was unreachable, auto-selected working ${srv.country} server ${srv.host}:${srv.port} (${probe.latency_ms}ms)`);
+            }
           } catch (err) {
             return sendJson(res, 400, { ok: false, error: err.message });
           }
           broadcastChange();
-          return sendJson(res, 200, { ok: true, id, socks_port: socksPort, profile: ipc.serializeProfile(profile) });
+          return sendJson(res, 200, {
+            ok: true,
+            id,
+            protocol: srv.protocol,
+            port: socksPort,
+            socks_port: profile.socks_port,
+            http_port: profile.http_port,
+            exit_ip: probe.exit_ip,
+            latency_ms: probe.latency_ms,
+            switched_from: switchedFrom,
+            profile: ipc.serializeProfile(profile),
+          });
         }
 
         const bestMatch = pathname === '/api/catalog/best' && req.method === 'GET';

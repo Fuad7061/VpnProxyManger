@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
 const { PATHS } = require('./config');
 
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes — keeps CPU & network usage near zero
@@ -190,53 +191,42 @@ async function fetchVpnBook() {
 }
 
 async function fetchMonosans() {
+  const text = await fetchText('https://raw.githubusercontent.com/monosans/proxy-list/main/proxies.json', 14000);
+  const list = JSON.parse(text);
+  if (!Array.isArray(list)) return [];
   const servers = [];
-  const tasks = [
-    { protocol: 'socks5', url: 'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.json' },
-    { protocol: 'http', url: 'https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.json' },
-  ];
-  const results = await Promise.allSettled(tasks.map((t) => fetchText(t.url, 10000)));
-  results.forEach((res, idx) => {
-    if (res.status !== 'fulfilled') return;
-    const protocol = tasks[idx].protocol;
-    let list;
-    try {
-      list = JSON.parse(res.value);
-    } catch {
-      return;
-    }
-    if (!Array.isArray(list)) return;
-    for (const item of list) {
-      const host = item.host || item.ip;
-      const port = Number.parseInt(item.port, 10);
-      const code = String(item.geolocation?.country?.iso_code || item.country || '').toUpperCase();
-      if (!host || !port || !code) continue;
-      const latency = item.timeout ? Math.round(Number(item.timeout) * 1000) : (item.responseTime ? Math.round(Number(item.responseTime)) : null);
-      servers.push({
-        id: stableId('monosans', protocol, host, port),
-        source: 'monosans',
-        source_label: 'Monosans',
-        protocol,
-        host,
-        port,
-        hostname: `${host}:${port}`,
-        country: code,
-        country_name: countryName(code, item.geolocation?.country?.names?.en),
-        latency_ms: latency && latency > 0 && latency < 60000 ? latency : null,
-        speed_mbps: 0,
-        score: latency ? Math.max(10, 10000 - latency) : 100,
-        sessions: 0,
-        uptime: 0,
-        connectable: true,
-      });
-    }
-  });
-  servers.sort((a, b) => (a.latency_ms ?? 99999) - (b.latency_ms ?? 99999));
-  return servers.slice(0, 180);
+  for (const item of list) {
+    const protocol = String(item.protocol || '').toLowerCase();
+    if (!['socks5', 'http'].includes(protocol)) continue;
+    const host = item.host || item.ip;
+    const port = Number.parseInt(item.port, 10);
+    const code = String(item.geolocation?.country?.iso_code || item.country || '').toUpperCase();
+    if (!host || !port || !code) continue;
+    const latency = item.timeout ? Math.round(Number(item.timeout) * 1000) : null;
+    servers.push({
+      id: stableId('monosans', protocol, host, port),
+      source: 'monosans',
+      source_label: 'Monosans',
+      protocol,
+      host,
+      port,
+      hostname: `${host}:${port}`,
+      country: code,
+      country_name: countryName(code, item.geolocation?.country?.names?.en),
+      latency_ms: latency && latency > 0 && latency < 60000 ? latency : null,
+      speed_mbps: 0,
+      score: (protocol === 'socks5' ? 1200 : 800) + (latency ? Math.max(10, 5000 - latency) : 100),
+      sessions: 0,
+      uptime: 0,
+      connectable: true,
+    });
+  }
+  servers.sort((a, b) => (b.score - a.score));
+  return servers.slice(0, 200);
 }
 
 async function fetchGeonode() {
-  const url = 'https://proxies.geonode.com/api/proxy-list?limit=150&page=1&sort_by=lastChecked&sort_type=desc&protocols=socks5%2Chttp';
+  const url = 'https://proxylist.geonode.com/api/proxy-list?limit=150&page=1&sort_by=lastChecked&sort_type=desc&protocols=socks5%2Chttp';
   const text = await fetchText(url, 12000);
   const parsed = JSON.parse(text);
   const list = Array.isArray(parsed?.data) ? parsed.data : [];
@@ -262,7 +252,7 @@ async function fetchGeonode() {
       country_name: countryName(code),
       latency_ms: Number.isFinite(latency) && latency > 0 ? latency : null,
       speed_mbps: Number.parseFloat(item.speed) > 0 ? Math.round((Number(item.speed) / 1000) * 10) / 10 : 0,
-      score: Math.round(uptime * 100) - (Number.isFinite(latency) ? Math.min(latency, 5000) : 2000),
+      score: Math.round(uptime * 100) + (protocol === 'socks5' ? 600 : 0) - (Number.isFinite(latency) ? Math.min(latency, 5000) : 2000),
       sessions: 0,
       uptime: Math.round(uptime),
       connectable: true,
@@ -273,7 +263,7 @@ async function fetchGeonode() {
 }
 
 async function fetchProxyScrape() {
-  const url = 'https://api.proxyscrape.com/v4/free-proxy-list/get?request=displayproxies&protocol=socks5,http&proxy_format=ipport&format=json&timeout=5000';
+  const url = 'https://api.proxyscrape.com/v4/free-proxy-list/get?request=displayproxies&protocol=socks5&proxy_format=ipport&format=json&timeout=4000';
   const text = await fetchText(url, 12000);
   const parsed = JSON.parse(text);
   const list = Array.isArray(parsed?.proxies) ? parsed.proxies : [];
@@ -283,7 +273,7 @@ async function fetchProxyScrape() {
     const host = item.ip;
     const port = Number.parseInt(item.port, 10);
     const code = String(item.ip_data?.countryCode || item.country || '').toUpperCase();
-    const protocol = String(item.protocol || '').toLowerCase();
+    const protocol = String(item.protocol || 'socks5').toLowerCase();
     if (!host || !port || !code || !['socks5', 'http'].includes(protocol)) continue;
     const latency = item.timeout ? Math.round(Number(item.timeout)) : null;
     const uptime = Number.parseFloat(item.uptime) || 0;
@@ -299,7 +289,7 @@ async function fetchProxyScrape() {
       country_name: countryName(code, item.ip_data?.country),
       latency_ms: latency && latency > 0 ? latency : null,
       speed_mbps: 0,
-      score: Math.round(uptime * 100) - (latency ? Math.min(latency, 5000) : 2000),
+      score: Math.round(uptime * 100) + 500 - (latency ? Math.min(latency, 5000) : 2000),
       sessions: 0,
       uptime: Math.round(uptime),
       connectable: true,
@@ -307,6 +297,31 @@ async function fetchProxyScrape() {
   }
   servers.sort((a, b) => (b.uptime - a.uptime) || ((a.latency_ms ?? 99999) - (b.latency_ms ?? 99999)));
   return servers.slice(0, 150);
+}
+
+function probeProxyFromVps(server, timeoutSec = 5) {
+  return new Promise((resolve) => {
+    const scheme = server.protocol === 'http' ? 'http' : 'socks5h';
+    const proxyUrl = `${scheme}://${server.host}:${server.port}`;
+    const started = Date.now();
+    execFile(
+      'curl',
+      ['-sS', '-m', String(timeoutSec), '--proxy', proxyUrl, 'https://www.cloudflare.com/cdn-cgi/trace'],
+      { timeout: (timeoutSec + 2) * 1000, maxBuffer: 256 * 1024 },
+      (err, stdout) => {
+        if (err || !stdout) return resolve({ ok: false, error: err?.message || 'timeout' });
+        const ipMatch = stdout.match(/^ip=(.+)$/m);
+        const locMatch = stdout.match(/^loc=(.+)$/m);
+        if (!ipMatch) return resolve({ ok: false, error: 'invalid trace response' });
+        resolve({
+          ok: true,
+          exit_ip: ipMatch[1].trim(),
+          country: (locMatch ? locMatch[1].trim() : server.country).toUpperCase(),
+          latency_ms: Date.now() - started,
+        });
+      }
+    );
+  });
 }
 
 class ServerCatalog {
@@ -318,6 +333,59 @@ class ServerCatalog {
     this.errors = {};
     this._inFlight = null;
     this.counts = { all: 0, vpngate: 0, vpnbook: 0, geonode: 0, monosans: 0, proxyscrape: 0 };
+    this.verifiedMap = new Map(); // id -> { exit_ip, country, latency_ms, at }
+    this.deadSet = new Set(); // ids that failed live probe from this VPS
+  }
+
+  markVerified(id, info) {
+    this.deadSet.delete(id);
+    this.verifiedMap.set(id, { ...info, at: Date.now() });
+  }
+
+  markDead(id) {
+    this.verifiedMap.delete(id);
+    this.deadSet.add(id);
+  }
+
+  async verifyServer(id, timeoutSec = 5) {
+    const srv = this.getById(id);
+    if (!srv || !srv.connectable) return { ok: false, error: 'Not a connectable proxy' };
+    const res = await probeProxyFromVps(srv, timeoutSec);
+    if (res.ok) this.markVerified(id, res);
+    else this.markDead(id);
+    return res;
+  }
+
+  async findWorkingForCountry(country, { maxTries = 12, batchSize = 4, preferredProtocol = null } = {}) {
+    await this.ensureFresh(false);
+    const c = String(country || '').toUpperCase();
+    const candidates = this.servers
+      .filter((s) => s.connectable && (!c || s.country === c) && !this.deadSet.has(s.id))
+      .sort((a, b) => {
+        const av = this.verifiedMap.has(a.id) ? 1 : 0;
+        const bv = this.verifiedMap.has(b.id) ? 1 : 0;
+        if (av !== bv) return bv - av;
+        if (preferredProtocol) {
+          const ap = a.protocol === preferredProtocol ? 0 : 1;
+          const bp = b.protocol === preferredProtocol ? 0 : 1;
+          if (ap !== bp) return ap - bp;
+        }
+        return (b.uptime - a.uptime) || (b.score - a.score);
+      })
+      .slice(0, maxTries);
+
+    for (let i = 0; i < candidates.length; i += batchSize) {
+      const batch = candidates.slice(i, i + batchSize);
+      const results = await Promise.all(batch.map(async (srv) => {
+        const probe = await probeProxyFromVps(srv, 5);
+        if (probe.ok) this.markVerified(srv.id, probe);
+        else this.markDead(srv.id);
+        return { srv, probe };
+      }));
+      const working = results.filter((r) => r.probe.ok).sort((a, b) => a.probe.latency_ms - b.probe.latency_ms)[0];
+      if (working) return working;
+    }
+    return null;
   }
 
   getFavoritesSet() {
@@ -424,10 +492,22 @@ class ServerCatalog {
       return true;
     });
 
-    const mapped = items.slice(0, Math.min(250, limit)).map((s) => ({
-      ...s,
-      favorite: favs.has(s.id),
-    }));
+    const mapped = items.slice(0, Math.min(250, limit)).map((s) => {
+      const v = this.verifiedMap.get(s.id);
+      return {
+        ...s,
+        favorite: favs.has(s.id),
+        verified: Boolean(v),
+        failed_here: this.deadSet.has(s.id),
+        vps_latency_ms: v ? v.latency_ms : null,
+        exit_ip: v ? v.exit_ip : '',
+      };
+    });
+    mapped.sort((a, b) => {
+      if (a.verified !== b.verified) return a.verified ? -1 : 1;
+      if (a.failed_here !== b.failed_here) return a.failed_here ? 1 : -1;
+      return 0;
+    });
 
     return {
       servers: mapped,
@@ -486,4 +566,4 @@ class ServerCatalog {
   }
 }
 
-module.exports = { ServerCatalog, countryName };
+module.exports = { ServerCatalog, countryName, probeProxyFromVps };
